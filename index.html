@@ -316,7 +316,7 @@ function stampDraws(){let ch=false;S.log.forEach(x=>{if(x.kind==='APDCL draw'&&x
 /* Bill dates are stamped on the card (c.stmtMo, "YYYY-M" with 0-indexed month): the month the current statement was generated. New bills get stamped when they arrive (import, or a manual stmt edit); cards without a stamp are backfilled from the due date minus 15 days (Amit's rule, 29 Nov 2026). Buckets group by stmtMo, not by the due date. */
 const stmtMoInfer=c=>{const d=+c.due||0;if(!d)return '';const x=new Date(dueDt(d).getTime()-15*864e5);return x.getFullYear()+'-'+x.getMonth()};
 const stmtMoOf=c=>c.stmtMo||stmtMoInfer(c);
-function stampBillMonths(old){const ym=new Date().getFullYear()+'-'+new Date().getMonth();let ch=false;S.cards.forEach(c=>{if(+c.stmt>0){if(old&&old[c.id]!=null&&old[c.id]!==+c.stmt){c.stmtMo=ym;ch=true}else if(!c.stmtMo){const inf=stmtMoInfer(c);if(inf){c.stmtMo=inf;ch=true}}}});return ch}
+function stampBillMonths(old){const ym=new Date().getFullYear()+'-'+new Date().getMonth();let ch=false;S.cards.forEach(c=>{if(+c.stmt>0){if(old&&old[c.id]!=null&&old[c.id]!==+c.stmt&&!c.stmtMo){c.stmtMo=ym;ch=true}else if(!c.stmtMo){const inf=stmtMoInfer(c);if(inf){c.stmtMo=inf;ch=true}}}});return ch}
 const hue=s=>{let h=0;for(const ch of String(s))h=(h*31+ch.charCodeAt(0))%360;return'hsl('+h+' 42% 34%)'};
 const BANKC={SBI:'#2563eb',BOBCARD:'#ea580c',ICICI:'#f97316',HDFC:'#0e7490',Axis:'#9d174d',PNB:'#a16207'};
 const bankC=b=>BANKC[b]||hue(b);
