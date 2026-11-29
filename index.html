@@ -229,7 +229,7 @@ dialog h2{margin:0 0 16px;font-size:1.15rem}
 /* Paste your Firebase web config here, e.g. {apiKey:"...",authDomain:"...",projectId:"...",appId:"..."} */
 const FB={apiKey:"AIzaSyBYMAE7gGu1O7uN21SmBKx-i4v6FL-O1Xw",authDomain:"amit-finance-cards.firebaseapp.com",projectId:"amit-finance-cards",storageBucket:"amit-finance-cards.firebasestorage.app",messagingSenderId:"1010340695041",appId:"1:1010340695041:web:0bb75f2bf24aef9ec7c400"};
 const K='debt-tracker-v2';
-const D=()=>({cards:[],emis:[],loans:[],log:[],snaps:[],set:{salary:0,fore:3,cats:[]},buf:{bank0:0,cash0:0,start:null,people:[],owe:[]},t:0});
+const D=()=>({cards:[],emis:[],loans:[],log:[],rewards:[],snaps:[],set:{salary:0,fore:3,cats:[]},buf:{bank0:0,cash0:0,start:null,people:[],owe:[]},t:0});
 let S;try{S=Object.assign(D(),JSON.parse(localStorage.getItem(K)))}catch(e){S=D()}
 let T='over',ref=null,user=null;const LIVE=location.hostname==='amtic50.github.io';/* Sync only on the live site. A local copy (file://, localhost, any other host) must never push to Firestore, or its stale data overwrites the live tracker. */
 let SCOPE='mine';
@@ -491,10 +491,28 @@ function vMon(){
  h+=rows.length?rows.map(x=>'<article class="cd" data-e="log:'+x.id+'"><div class="hd"><div><b>'+logLabel(x)+'</b><small>'+esc(x.date||'')+(x.time?' '+esc(x.time):'')+(x.note?' \u00B7 '+esc(x.note):'')+'</small></div><span class="am">'+potOf(x)+'</span><button class="delx" data-act="dellog:'+x.id+'" aria-label="Delete entry">\u00D7</button></div></article>').join(''):empty(exCat==='All'?'No expenses this month':'No '+exCat+' expenses this month','Use the form above to record one.');
  return h}
 
-const TABS=[['over','Overview',vOver],['cards','Cards',vCards],['log','Rotation',vLog],['buf','Buffer',vBuf],['mon','Monthly',vMon]];
+
+/* Reward points to rupees, by card id. Researched 29 Nov 2026. number = Rs per point. */
+const RATES={c01:0.25,c02:'cashback',c03:0.25,c04:0.25,c05:1,c06:0.25,c07:1,c08:0.25,c09:'cashback',c11:0.2,c12:0.25,c13:0.25,c14:0.25,c15:0.25,c16:0.25,c17:0.25,c18:'cashback',l0d1oho:'nopoints',c53bcou:0.25,mdrblap:'cashback',c19:'unverified',c20:0.25,c21:1};
+const rateLab=r=>typeof r==='number'?'1 point = \u20B9'+r:r==='cashback'?'Cashback \u2014 no points':r==='nopoints'?'No points \u2014 BookMyShow benefit':r==='unverified'?'Rate not verified':'\u2014';
+
+function vRew(){
+ if(!S.rewards)S.rewards=[];
+ const tot=sum(S.rewards.map(x=>+x.amt||0));
+ const byCard={};
+ S.rewards.forEach(x=>{const k=x.card||'Other';byCard[k]=(byCard[k]||0)+(+x.amt||0)});
+ const cardOpts=S.cards.filter(c=>c.owner!=='Brother').map(c=>'<option value="'+esc(c.bank+' '+(c.name||'')+(c.last4?' \u2022\u2022'+c.last4:''))+'">'+esc(c.bank+' '+(c.name||'')+(c.last4?' \u2022\u2022'+c.last4:''))+'</option>').join('');
+ let h='<div class="g2"><div class="k"><small>Total rewards earned</small><b>'+inr(tot)+'</b></div></div>';
+ h+='<h2>By card</h2><div class="pn">'+(Object.keys(byCard).length?Object.keys(byCard).map(k=>'<div class="row"><span>'+esc(k)+'</span><span>'+inr(byCard[k])+'</span></div>').join(''):'<small>No rewards yet.</small>')+'</div>';
+ h+='<h2>Points value by card</h2><div class="pn">'+S.cards.filter(c=>c.owner!=='Brother').map(c=>{const lab=c.bank+' '+(c.name||'')+(c.last4?' \u2022\u2022'+c.last4:'');return '<div class="row"><span>'+esc(lab)+'</span><span>'+rateLab(RATES[c.id])+'</span></div>'}).join('')+'<small>Best-value redemption (usually statement credit). PNB\u2019s own rewards page shows \u20B90.50/point, but the binding terms say \u20B90.25 \u2014 verify at redemption. BOBCARD \u201CPay with Rewards\u201D pays only \u20B90.15/point, so use statement credit.</small></div>';
+ h+='<h2>Add a reward</h2><div class="pn"><label>Date<input id="rw-date" type="date" value="'+new Date().toISOString().slice(0,10)+'"></label><label>Card<select id="rw-card">'+cardOpts+'<option>Other</option></select></label><label>Amount \u20B9<input id="rw-amt" type="number" step="any" inputmode="decimal" placeholder="0"></label><label>What for<input id="rw-note" type="text" placeholder="Monthly reward points\u2026"></label><div class="act"><button data-act="addreward" class="pr">Save reward</button></div><small>Reward points and cashback, in rupees. The total here is money your cards gave back.</small></div>';
+ h+='<h2>All rewards</h2>'+(S.rewards.length?S.rewards.slice().sort((a,b)=>(b.date||'')<(a.date||'')?-1:1).map(x=>'<article class="cd"><div class="hd"><div><b>'+esc(x.card||'Other')+'</b><small>'+esc(x.date||'')+(x.note?' \u00B7 '+esc(x.note):'')+'</small></div><span class="am pos">+'+inr(x.amt)+'</span><button class="delx" data-act="delrew:'+x.id+'" aria-label="Delete entry">\u00D7</button></div></article>').join(''):empty('No rewards yet','Add your first reward above.'));
+ return h}
+
+const TABS=[['over','Overview',vOver],['cards','Cards',vCards],['log','Rotation',vLog],['buf','Buffer',vBuf],['mon','Monthly',vMon],['rew','Rewards',vRew]];
 const ADD={cards:'card',emis:'EMI',log:'entry'};
 const PLUS='<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
-const ICO={over:'<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="8" rx="2"/><rect x="13.5" y="3.5" width="7" height="5" rx="2"/><rect x="13.5" y="11.5" width="7" height="9" rx="2"/><rect x="3.5" y="14.5" width="7" height="6" rx="2"/></svg>',cards:'<svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M2.5 10h19M6.5 15h4"/></svg>',log:'<svg viewBox="0 0 24 24"><path d="M20 8a8 8 0 0 0-14.3-3M4 4v4h4"/><path d="M4 16a8 8 0 0 0 14.3 3M20 20v-4h-4"/></svg>',buf:'<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18M16 15h2"/></svg>',mon:'<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M7 14h3M7 17h3M14 14h3"/></svg>',};
+const ICO={over:'<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="8" rx="2"/><rect x="13.5" y="3.5" width="7" height="5" rx="2"/><rect x="13.5" y="11.5" width="7" height="9" rx="2"/><rect x="3.5" y="14.5" width="7" height="6" rx="2"/></svg>',cards:'<svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M2.5 10h19M6.5 15h4"/></svg>',log:'<svg viewBox="0 0 24 24"><path d="M20 8a8 8 0 0 0-14.3-3M4 4v4h4"/><path d="M4 16a8 8 0 0 0 14.3 3M20 20v-4h-4"/></svg>',buf:'<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18M16 15h2"/></svg>',mon:'<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M7 14h3M7 17h3M14 14h3"/></svg>',rew:'<svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9L6.6 20l1-6.1L3.2 9.5l6.1-.9z"/></svg>',};
 function render(){$('#nav').innerHTML=TABS.map(t=>'<button data-tab="'+t[0]+'" class="'+(T===t[0]?'on':'')+'">'+(ICO[t[0]]||'')+'<span>'+t[1]+'</span></button>').join('');
  $('#v').innerHTML=TABS.find(t=>t[0]===T)[2]();
  $('#v').className='tab-'+T;
@@ -557,6 +575,7 @@ document.addEventListener('click',ev=>{const t=ev.target.closest('[data-e],[data
  else if(d.act==='bufloan')edit('log','',{kind:'Loan taken'});
  else if(d.act==='bufemi')edit('log','',{kind:'Loan EMI',pot:'Bank'});
  else if(d.act==='addexpense'){const a=+((($('#ex-amt')||{}).value)||0),c=(($('#ex-cat')||{}).value||'Other'),dt=(($('#ex-date')||{}).value||new Date().toISOString().slice(0,10)),tm=(($('#ex-time')||{}).value||nowT()),p=(($('#ex-pot')||{}).value||'Bank'),n=(($('#ex-note')||{}).value||'');if(!a||a<=0){alert('Type the expense amount first.');return}S.log.push({id:uid(),date:dt,time:tm,card:'',kind:'Expense',amt:a,fee:0,mode:'',pot:p,person:'',note:n,cat:c});save()}
+ else if(d.act==='addreward'){const a=+((($('#rw-amt')||{}).value)||0),cd=(($('#rw-card')||{}).value||'Other'),dt=(($('#rw-date')||{}).value||new Date().toISOString().slice(0,10)),n=(($('#rw-note')||{}).value||'');if(!a||a<=0){alert('Type the reward amount first.');return}if(!S.rewards)S.rewards=[];S.rewards.push({id:uid(),date:dt,card:cd,amt:a,note:n});save()}
  else if(d.act==='addcat'){const nm=String((($('#ex-newcat')||{}).value)||'').trim();if(!nm){alert('Type a category name first.');return}if(!S.set)S.set={salary:0,fore:3};if(!S.set.cats)S.set.cats=[];if(!allCats().includes(nm))S.set.cats.push(nm);save()}
  else if(d.act==='tglbufset'){bufSetOpen=!bufSetOpen;render()}
  else if(d.act==='addloan')edit('loans','');
@@ -567,6 +586,7 @@ document.addEventListener('click',ev=>{const t=ev.target.closest('[data-e],[data
  else if(d.act&&d.act.slice(0,9)==='delpplme:'){const n=decodeURIComponent(d.act.slice(9));if(!confirm('Remove '+n+' and all their Lend / Collect entries?'))return;if(S.buf)S.buf.people=(S.buf.people||[]).filter(p=>p.name!==n);S.log=S.log.filter(x=>!((x.kind==='Lend'||x.kind==='Collect')&&x.person===n));save()}
  else if(d.act&&d.act.slice(0,10)==='delpplowe:'){const n=decodeURIComponent(d.act.slice(10));if(!confirm('Remove '+n+' and all their Borrow / Repay entries?'))return;if(S.buf){S.buf.owe=(S.buf.owe||[]).filter(p=>p.name!==n);S.buf.people=(S.buf.people||[]).filter(p=>!(p.name===n&&(+p.owed||0)<0))}S.log=S.log.filter(x=>!((x.kind==='Borrow'||x.kind==='Repay')&&x.person===n));save()}
  else if(d.act&&d.act.slice(0,7)==='dellog:'){const id=d.act.slice(7);const it=S.log.find(x=>x.id===id);if(!it)return;if(!confirm('Delete this entry?'))return;S.log=S.log.filter(x=>x.id!==id);if(it.card)adjOut(it.card,-outFx(it.kind,it.amt));save()}
+ else if(d.act&&d.act.slice(0,7)==='delrew:'){const id=d.act.slice(7);if(!S.rewards)return;if(!confirm('Delete this reward?'))return;S.rewards=S.rewards.filter(x=>x.id!==id);save()}
  else if(d.act==='snap')snap();
  else if(d.act==='imp')$('#imp').click();
  else if(d.act==='expcsv'){const rows=expRows();const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';const csv=['Date,Time,Category,Amount,Pot,Note'].concat(rows.map(x=>[x.date||'',x.time||'',expCat(x),+x.amt||0,potOf(x),x.note||''].map(q).join(','))).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='expenses-'+monYM+'.csv';a.click()}
@@ -586,7 +606,8 @@ function initFB(){if(!LIVE){st('Local copy — sync off');return}if(!FB||!window
    else if(!d||d.t<S.t)ref.set({s:JSON.parse(JSON.stringify(S)),t:S.t});
    st('Synced')},()=>st('Sync blocked'))})}
 $('#sync').onclick=()=>{if(LIVE&&FB&&window.firebase&&!user)firebase.auth().signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>alert(e.message))};
-const _sb0=stampBills(),_sd0=stampDraws(),_sm0=stampBillMonths();if(_sb0||_sd0||_sm0)save();render();initFB();
+function seedRewards(){if(!S.rewards)S.rewards=[];if(S.rewSeeded)return false;if(S.rewards.some(x=>+x.amt===1071&&(x.date||'')==='2026-11-29')){S.rewSeeded=true;return true}S.rewards.push({id:uid(),date:'2026-11-29',card:'ICICI Amazon Pay \u2022\u20226006',amt:1071,note:'Monthly reward points'});S.rewSeeded=true;return true}
+const _sb0=stampBills(),_sd0=stampDraws(),_sm0=stampBillMonths(),_sr0=seedRewards();if(_sb0||_sd0||_sm0||_sr0)save();render();initFB();
 /* PWA: install as app + offline shell (same pattern as the PT timer) */
 if('serviceWorker' in navigator){navigator.serviceWorker.register('./sw.js').catch(function(){})}
 let _deferredPrompt=null;
