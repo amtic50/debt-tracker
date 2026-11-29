@@ -305,7 +305,7 @@ function logLabel(x){const a=inr(x.amt);
  if(x.kind==='CC extra')return a+' CC extra'+(x.card?' — '+cname(card(x.card)):'')+' · '+potOf(x);
  if(x.kind==='Loan taken')return a+' loan taken · '+potOf(x);
  if(x.kind==='Expense')return a+' expense'+(x.cat?' — '+esc(x.cat):'')+' · '+potOf(x);
- if(x.kind==='Loan EMI')return a+' loan EMI · '+potOf(x);
+ if(x.kind==='Loan EMI'){const ln=x.loan?S.loans.find(l=>l.id===x.loan):null;return a+' '+(ln?esc(ln.name)+' EMI':'loan EMI')+' · '+potOf(x)}
  if(x.kind==='Transfer')return a+' transfer '+(potOf(x)==='Bank'?'Bank → Cash':'Cash → Bank');
  if(x.kind==='Borrow')return a+' borrow — '+esc(x.person||'');
  if(x.kind==='Repay')return a+' repay — '+esc(x.person||'');
@@ -417,8 +417,9 @@ function vEmis(){if(!S.cards.length)return empty('Add a card first','EMIs are tr
   a.concat(d).map(eRow).join('')}).join('')}
 
 function vLoans(){if(!S.loans.length)return empty('No loans yet','Add personal loans, consumer loans and credit lines.');
+ const ym=new Date().toISOString().slice(0,7);
  return'<div class="g2"><div class="k"><small>Outstanding</small><b>'+inr(sum(S.loans.map(l=>+l.out||0)))+'</b></div><div class="k"><small>EMIs per month</small><b>'+inr(sum(S.loans.map(l=>+l.emi||0)))+'</b></div></div>'+
- S.loans.slice().sort((a,b)=>(+b.out||0)-(+a.out||0)).map(l=>'<article class="cd" data-e="loans:'+l.id+'"><div class="hd"><div><b>'+esc(l.name)+'</b><small>'+(l.rate?l.rate+'% \u00B7 ':'')+(l.emi?inr(l.emi)+'/mo':'')+(l.due?' \u00B7 day '+l.due:'')+'</small></div><span class="am">'+inr(l.out)+'</span></div></article>').join('')}
+ S.loans.slice().sort((a,b)=>(+b.out||0)-(+a.out||0)).map(l=>{const pa=sum(S.log.filter(x=>x.kind==='Loan EMI'&&x.loan===l.id&&(x.date||'').startsWith(ym)).map(x=>+x.amt||0));return'<article class="cd" data-e="loans:'+l.id+'"><div class="hd"><div><b>'+esc(l.name)+'</b><small>'+(l.rate?l.rate+'% \u00B7 ':'')+(l.emi?inr(l.emi)+'/mo':'')+(l.due?' \u00B7 day '+l.due:'')+'</small></div><span class="am">'+inr(l.out)+'</span></div>'+(+l.emi>0?'<div class="row"><span><small>'+(pa>0?'EMI paid '+inr(pa)+' · '+MN[+ym.slice(5,7)-1]:'EMI '+inr(l.emi)+' due day '+l.due)+'</small></span><span>'+(pa>0?'<span class="neg">paid \u2713</span>':'<button data-act="payemi:'+l.id+'">Pay EMI</button>')+'</span></div>':'')+'</article>'}).join('')}
 
 /* paidAmtM is defined near the top (bill-stamped). */
 function vLog(){const m=M(),ym=new Date().toISOString().slice(0,7);
@@ -509,11 +510,11 @@ function fld(f,v){const k=f[0],l=f[1],t=f[2],h=f[3],r=f[4]?' required':'';let i;
  return'<label>'+l+i+(h&&t!=='s'?'<small>'+h+'</small>':'')+'</label>'}
 function edit(k,id,pre){if(k==='emis'&&!S.cards.length){alert('Add a card first, then add its EMIs.');return}
  const it=id?S[k].find(x=>x.id===id):Object.assign({date:new Date().toISOString().slice(0,10)},pre||{});
- const dg=$('#dg');dg.dataset.k=k;dg.dataset.id=id||'';$('#dgt').textContent=(id?'Edit ':'Add ')+TT[k];
+ const dg=$('#dg');dg.dataset.k=k;dg.dataset.id=id||'';dg.dataset.loan=(pre&&pre.loan)||'';$('#dgt').textContent=(id?'Edit ':'Add ')+TT[k];
  $('#dgf').innerHTML=SC[k].map(f=>fld(f,it[f[0]]!=null?it[f[0]]:(f[0]==='owner'?'Mine':''))).join('');
  $('#del').hidden=!id;$('#more').hidden=!!id||k==='cards'||k==='loans';dg.showModal()}
 function commit(again){const dg=$('#dg'),k=dg.dataset.k,id=dg.dataset.id,fd=new FormData($('#fm')),o={};
- SC[k].forEach(f=>{let v=fd.get(f[0]);if(f[2]==='m'||f[2]==='d')v=v===''||v==null?'':+v;else if(f[2]==='mo')v=inputToMo(v);o[f[0]]=v});
+ SC[k].forEach(f=>{let v=fd.get(f[0]);if(f[2]==='m'||f[2]==='d')v=v===''||v==null?'':+v;else if(f[2]==='mo')v=inputToMo(v);o[f[0]]=v}); if(k==='log'&&dg.dataset.loan)o.loan=dg.dataset.loan;
  if(id){const old=S[k].find(x=>x.id===id);const oldStmt=k==='cards'&&old?+old.stmt||0:0;const oldMo=k==='cards'&&old?old.stmtMo||'':'';if(k==='log'&&old)adjOut(old.card,-outFx(old.kind,old.amt));Object.assign(old,o);if(k==='cards'&&!o.stmtMo)old.stmtMo=(+old.stmt>0&&+old.stmt!==oldStmt)?new Date().getFullYear()+'-'+new Date().getMonth():oldMo;if(k==='log')adjOut(o.card,outFx(o.kind,o.amt))}else{o.id=uid();if(k==='cards'&&+o.stmt>0&&!o.stmtMo)o.stmtMo=new Date().getFullYear()+'-'+new Date().getMonth();if(k==='log'&&o.kind==='Bill paid'&&o.bill==null){const c=card(o.card);o.bill=c&&+c.stmt>0?+c.stmt:+o.amt||0}else if(k==='log'&&o.kind==='APDCL draw'&&o.bill==null){const c=card(o.card);if(c&&+c.stmt>0)o.bill=+c.stmt}S[k].push(o);if(k==='log')adjOut(o.card,outFx(o.kind,o.amt))}
  dg.close();save();if(again)edit(k,'',{card:o.card})}
 $('#fm').onsubmit=e=>{e.preventDefault();commit(false)};
@@ -531,6 +532,7 @@ document.addEventListener('click',ev=>{const t=ev.target.closest('[data-e],[data
  else if(d.act&&d.act.slice(0,4)==='tgl:'){const id=d.act.slice(4);if(openCards.has(id))openCards.delete(id);else openCards.add(id);render()} else if(d.act&&d.act.slice(0,5)==='tglb:'){const i=d.act.slice(5);if(openBuckets.has(i))openBuckets.delete(i);else openBuckets.add(i);render()} else if(d.act&&d.act.slice(0,6)==='scope:'){SCOPE=d.act.slice(6);render()}
  else if(d.act&&d.act.slice(0,9)==='paidbill:'){const id=d.act.slice(9),c=card(id),ym2=new Date().toISOString().slice(0,7);if(c&&+c.stmt>0){const rem=+c.stmt-paidAmtM(id,ym2);if(rem>0){S.log.push({id:uid(),date:new Date().toISOString().slice(0,10),card:id,kind:'Bill paid',amt:rem,fee:0,mode:'',pot:'Bank',note:rem<+c.stmt?'Paid rest in full':'Paid in full',bill:+c.stmt});adjOut(id,-rem);save()}}}
  else if(d.act&&d.act.slice(0,8)==='logdraw:'){const id=d.act.slice(8);edit('log','',{card:id,kind:'APDCL draw'})}
+ else if(d.act&&d.act.slice(0,7)==='payemi:'){const id=d.act.slice(7),l=S.loans.find(x=>x.id===id);if(l)edit('log','',{kind:'Loan EMI',pot:'Bank',loan:l.id,amt:+l.emi||0})}
  else if(d.act&&d.act.slice(0,9)==='partbill:'){const id=d.act.slice(9),c=card(id),ym2=new Date().toISOString().slice(0,7),rem=c?+c.stmt-paidAmtM(id,ym2):0;if(c&&rem>0)edit('log','',{card:id,kind:'Bill paid',amt:rem,note:'Part payment',pot:'Bank'})}
  else if(d.act&&d.act.slice(0,8)==='buflend:'){edit('log','',{kind:'Lend',person:d.act.slice(8)})}
  else if(d.act&&d.act.slice(0,11)==='bufcollect:'){edit('log','',{kind:'Collect',person:d.act.slice(11)})}
