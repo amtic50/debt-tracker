@@ -316,6 +316,9 @@ function stampDraws(){let ch=false;S.log.forEach(x=>{if(x.kind==='APDCL draw'&&x
 /* Bill dates are stamped on the card (c.stmtMo, "YYYY-M" with 0-indexed month): the month the current statement was generated. New bills get stamped when they arrive (import, or a manual stmt edit); cards without a stamp are backfilled from the due date minus 15 days (Amit's rule, 29 Nov 2026). Buckets group by stmtMo, not by the due date. */
 const stmtMoInfer=c=>{const d=+c.due||0;if(!d)return '';const x=new Date(dueDt(d).getTime()-15*864e5);return x.getFullYear()+'-'+x.getMonth()};
 const stmtMoOf=c=>c.stmtMo||stmtMoInfer(c);
+/* Bill-month field: the card stores stmtMo as "YYYY-M" (0-indexed month); the <input type="month"> picker uses "YYYY-MM" (1-indexed). Convert both ways. */
+const moToInput=mo=>{const a=String(mo||'').split('-');if(a.length!==2||a[0]===''||a[1]==='')return '';const m=+a[1]+1;return m<1||m>12?'':a[0]+'-'+String(m).padStart(2,'0')};
+const inputToMo=v=>{const a=String(v||'').split('-');if(a.length!==2||a[0]===''||a[1]==='')return '';const m=+a[1]-1;return m<0||m>11?'':a[0]+'-'+m};
 function stampBillMonths(old){const ym=new Date().getFullYear()+'-'+new Date().getMonth();let ch=false;S.cards.forEach(c=>{if(+c.stmt>0){if(old&&old[c.id]!=null&&old[c.id]!==+c.stmt&&!c.stmtMo){c.stmtMo=ym;ch=true}else if(!c.stmtMo){const inf=stmtMoInfer(c);if(inf){c.stmtMo=inf;ch=true}}}});return ch}
 const hue=s=>{let h=0;for(const ch of String(s))h=(h*31+ch.charCodeAt(0))%360;return'hsl('+h+' 42% 34%)'};
 const BANKC={SBI:'#2563eb',BOBCARD:'#ea580c',ICICI:'#f97316',HDFC:'#0e7490',Axis:'#9d174d',PNB:'#a16207'};
@@ -492,7 +495,7 @@ function render(){$('#nav').innerHTML=TABS.map(t=>'<button data-tab="'+t[0]+'" c
 const SC={
 cards:[['bank','Bank','t','',1],['name','Card name','t'],['last4','Last 4 digits','n'],['owner','Whose card','s',['Mine','Zakir','Brother','Other']],
  ['out','Total outstanding','m','As in the bank app, including unbilled spends and EMI principal'],['limit','Credit limit','m'],['pool','Shared-limit group','t','Type the same word on cards that share one limit'],
- ['stmt','Latest statement bill','m'],['min','Minimum due','m'],['due','Due day of month','d'],['note','Note','t']],
+ ['stmt','Latest statement bill','m'],['stmtMo','Bill month','mo','Month this bill was generated. Leave blank to keep the stamped month (or auto).'],['min','Minimum due','m'],['due','Due day of month','d'],['note','Note','t']],
 emis:[['card','On card','c'],['label','What it is','t','',1],['amt','Principal converted','m'],['rate','Interest % per year','m'],['ten','Tenure in months','m'],
  ['start','First instalment date','date'],['inst','Instalment amount','m','Leave blank to calculate it'],['fee','Processing fee paid','m']],
 loans:[['name','Lender or loan','t','',1],['out','Outstanding','m'],['emi','EMI per month','m'],['rate','Interest % per year','m'],['due','EMI day of month','d']],
@@ -501,6 +504,7 @@ const TT={cards:'card',emis:'EMI',loans:'loan',log:'rotation entry'};
 function fld(f,v){const k=f[0],l=f[1],t=f[2],h=f[3],r=f[4]?' required':'';let i;
  if(t==='s')i='<select name="'+k+'">'+h.map(o=>'<option'+(o===v?' selected':'')+'>'+o+'</option>').join('')+'</select>';
  else if(t==='c')i='<select name="'+k+'"><option value="">—</option>'+S.cards.map(c=>'<option value="'+c.id+'"'+(c.id===v?' selected':'')+'>'+cname(c)+'</option>').join('')+'</select>';
+ else if(t==='mo')i='<input name="'+k+'" type="month" value="'+moToInput(v)+'">';
  else i='<input name="'+k+'" value="'+esc(v)+'"'+r+' '+(t==='m'?'type="number" step="any" inputmode="decimal"':t==='d'?'type="number" min="1" max="31" inputmode="numeric"':t==='date'?'type="date"':t==='n'?'type="text" maxlength="4" inputmode="numeric"':'type="text"')+'>';
  return'<label>'+l+i+(h&&t!=='s'?'<small>'+h+'</small>':'')+'</label>'}
 function edit(k,id,pre){if(k==='emis'&&!S.cards.length){alert('Add a card first, then add its EMIs.');return}
@@ -509,8 +513,8 @@ function edit(k,id,pre){if(k==='emis'&&!S.cards.length){alert('Add a card first,
  $('#dgf').innerHTML=SC[k].map(f=>fld(f,it[f[0]]!=null?it[f[0]]:(f[0]==='owner'?'Mine':''))).join('');
  $('#del').hidden=!id;$('#more').hidden=!!id||k==='cards'||k==='loans';dg.showModal()}
 function commit(again){const dg=$('#dg'),k=dg.dataset.k,id=dg.dataset.id,fd=new FormData($('#fm')),o={};
- SC[k].forEach(f=>{let v=fd.get(f[0]);if(f[2]==='m'||f[2]==='d')v=v===''||v==null?'':+v;o[f[0]]=v});
- if(id){const old=S[k].find(x=>x.id===id);const oldStmt=k==='cards'&&old?+old.stmt||0:0;if(k==='log'&&old)adjOut(old.card,-outFx(old.kind,old.amt));Object.assign(old,o);if(k==='cards'&&+old.stmt>0&&+old.stmt!==oldStmt)old.stmtMo=new Date().getFullYear()+'-'+new Date().getMonth();if(k==='log')adjOut(o.card,outFx(o.kind,o.amt))}else{o.id=uid();if(k==='cards'&&+o.stmt>0)o.stmtMo=new Date().getFullYear()+'-'+new Date().getMonth();if(k==='log'&&o.kind==='Bill paid'&&o.bill==null){const c=card(o.card);o.bill=c&&+c.stmt>0?+c.stmt:+o.amt||0}else if(k==='log'&&o.kind==='APDCL draw'&&o.bill==null){const c=card(o.card);if(c&&+c.stmt>0)o.bill=+c.stmt}S[k].push(o);if(k==='log')adjOut(o.card,outFx(o.kind,o.amt))}
+ SC[k].forEach(f=>{let v=fd.get(f[0]);if(f[2]==='m'||f[2]==='d')v=v===''||v==null?'':+v;else if(f[2]==='mo')v=inputToMo(v);o[f[0]]=v});
+ if(id){const old=S[k].find(x=>x.id===id);const oldStmt=k==='cards'&&old?+old.stmt||0:0;const oldMo=k==='cards'&&old?old.stmtMo||'':'';if(k==='log'&&old)adjOut(old.card,-outFx(old.kind,old.amt));Object.assign(old,o);if(k==='cards'&&!o.stmtMo)old.stmtMo=(+old.stmt>0&&+old.stmt!==oldStmt)?new Date().getFullYear()+'-'+new Date().getMonth():oldMo;if(k==='log')adjOut(o.card,outFx(o.kind,o.amt))}else{o.id=uid();if(k==='cards'&&+o.stmt>0&&!o.stmtMo)o.stmtMo=new Date().getFullYear()+'-'+new Date().getMonth();if(k==='log'&&o.kind==='Bill paid'&&o.bill==null){const c=card(o.card);o.bill=c&&+c.stmt>0?+c.stmt:+o.amt||0}else if(k==='log'&&o.kind==='APDCL draw'&&o.bill==null){const c=card(o.card);if(c&&+c.stmt>0)o.bill=+c.stmt}S[k].push(o);if(k==='log')adjOut(o.card,outFx(o.kind,o.amt))}
  dg.close();save();if(again)edit(k,'',{card:o.card})}
 $('#fm').onsubmit=e=>{e.preventDefault();commit(false)};
 $('#more').onclick=()=>{if($('#fm').reportValidity())commit(true)};
