@@ -241,6 +241,7 @@ let exCat='All',exSort='new';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const inr=n=>'\u20B9'+Math.round(n||0).toLocaleString('en-IN');
+const nowT=()=>{const d=new Date();return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
 const sum=a=>a.reduce((x,y)=>x+y,0);
 const uid=()=>Math.random().toString(36).slice(2,9);
 const card=id=>S.cards.find(c=>c.id===id);
@@ -469,7 +470,7 @@ function vBuf(){const b=bufBal(),ym=new Date().toISOString().slice(0,7);
  return h}
 /* Expenses view: 'Loan EMI' entries count as expenses under the 'Loan EMI' category (cat is set on save; older entries fall back here). exCat/exSort filter and sort the list. */
 function expCat(x){return x.cat||(x.kind==='Loan EMI'?'Loan EMI':'Other')}
-function expRows(){const exs=S.log.filter(x=>(x.kind==='Expense'||x.kind==='Loan EMI')&&bufCounts(x)&&(x.date||'').startsWith(monYM));const f=exs.filter(x=>exCat==='All'||expCat(x)===exCat);return f.slice().sort((a,b)=>exSort==='old'?((a.date||'')<(b.date||'')?-1:1):exSort==='high'?((+b.amt||0)-(+a.amt||0)):exSort==='low'?((+a.amt||0)-(+b.amt||0)):((b.date||'')<(a.date||'')?-1:1))}
+function expRows(){const k=x=>(x.date||'')+' '+(x.time||'');const exs=S.log.filter(x=>(x.kind==='Expense'||x.kind==='Loan EMI')&&bufCounts(x)&&(x.date||'').startsWith(monYM));const f=exs.filter(x=>exCat==='All'||expCat(x)===exCat);return f.slice().sort((a,b)=>exSort==='old'?(k(a)<k(b)?-1:1):exSort==='high'?((+b.amt||0)-(+a.amt||0)):exSort==='low'?((+a.amt||0)-(+b.amt||0)):(k(b)<k(a)?-1:1))}
 function vMon(){
  const ym=monYM, m=bufMonth(ym);
  const exs=S.log.filter(x=>(x.kind==='Expense'||x.kind==='Loan EMI')&&bufCounts(x)&&(x.date||'').startsWith(ym)).slice().sort((a,b)=>(b.date||'')<(a.date||'')?-1:1);
@@ -483,11 +484,11 @@ function vMon(){
  h+='<div class="g2"><div class="k"><small>Opening buffer</small><b>'+inr(m.open)+'</b></div><div class="k"><small>Closing buffer</small><b>'+inr(m.close)+'</b></div><div class="k"><small>Money in</small><b>+'+inr(m.inT)+'</b></div><div class="k"><small>Money out</small><b>−'+inr(m.outT)+'</b></div><div class="k"><small>Net this month</small><b>'+(m.net>=0?'+':'−')+inr(Math.abs(m.net))+'</b><small>'+(m.net>=0?'Buffer went up':'Buffer went down')+'</small></div></div>';
  h+='<h2>Money in</h2><div class="pn">'+(inRows.length?inRows.map(r=>'<div class="row"><span>'+r[0]+'</span><span>'+(r[0]==='Salary'?'₹•••':'+'+inr(r[1]))+'</span></div>').join(''):'<small>No money in this month.</small>')+'</div>';
  h+='<h2>Money out</h2><div class="pn">'+(outRows.length?outRows.map(r=>'<div class="row"><span>'+r[0]+'</span><span>−'+inr(r[1])+'</span></div>').join(''):'<small>No money out this month.</small>')+'</div>';
- h+='<h2>Add an expense</h2><div class="pn"><label>Amount<input id="ex-amt" type="number" step="any" inputmode="decimal" placeholder="0"></label><label>Category<select id="ex-cat">'+cats.map(c=>'<option>'+c+'</option>').join('')+'</select></label><label>Date<input id="ex-date" type="date" value="'+new Date().toISOString().slice(0,10)+'"></label><label>Pot<select id="ex-pot"><option>Bank</option><option>Cash</option></select></label><label>What for<input id="ex-note" type="text" placeholder="Groceries, petrol…"></label><div class="act"><button data-act="addexpense" class="pr">Save expense</button></div><label>Add a category<input id="ex-newcat" type="text" placeholder="e.g. Gifts"></label><div class="act"><button data-act="addcat" class="pr">Add category</button></div></div>';
+ h+='<h2>Add an expense</h2><div class="pn"><label>Amount<input id="ex-amt" type="number" step="any" inputmode="decimal" placeholder="0"></label><label>Category<select id="ex-cat">'+cats.map(c=>'<option>'+c+'</option>').join('')+'</select></label><label>Date<input id="ex-date" type="date" value="'+new Date().toISOString().slice(0,10)+'"></label><label>Time<input id="ex-time" type="time" value="'+nowT()+'"></label><label>Pot<select id="ex-pot"><option>Bank</option><option>Cash</option></select></label><label>What for<input id="ex-note" type="text" placeholder="Groceries, petrol…"></label><div class="act"><button data-act="addexpense" class="pr">Save expense</button></div><label>Add a category<input id="ex-newcat" type="text" placeholder="e.g. Gifts"></label><div class="act"><button data-act="addcat" class="pr">Add category</button></div></div>';
  h+='<h2>Expenses by category</h2><div class="pn">'+dispCats.map(c=>'<div class="row"><span>'+c+'</span><span>'+inr(catT[c]||0)+'</span></div>').join('')+'<div class="row"><span><b>Total expenses</b></span><span><b>'+inr(sum(Object.values(catT)))+'</b></span></div></div>';
  const rows=expRows();
  h+='<h2>Expenses this month</h2><div class="pn"><label>Category<select data-exf="1">'+['All'].concat(dispCats).map(c=>'<option'+(c===exCat?' selected':'')+'>'+c+'</option>').join('')+'</select></label><label>Sort<select data-exs="1">'+[['new','Newest first'],['old','Oldest first'],['high','Amount: high to low'],['low','Amount: low to high']].map(o=>'<option value="'+o[0]+'"'+(o[0]===exSort?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></label><div class="act"><button data-act="expcsv">Export expenses CSV</button></div><small>'+rows.length+' shown \u00B7 '+inr(sum(rows.map(x=>+x.amt||0)))+'</small></div>';
- h+=rows.length?rows.map(x=>'<article class="cd" data-e="log:'+x.id+'"><div class="hd"><div><b>'+logLabel(x)+'</b><small>'+esc(x.date||'')+(x.note?' \u00B7 '+esc(x.note):'')+'</small></div><span class="am">'+potOf(x)+'</span><button class="delx" data-act="dellog:'+x.id+'" aria-label="Delete entry">\u00D7</button></div></article>').join(''):empty(exCat==='All'?'No expenses this month':'No '+exCat+' expenses this month','Use the form above to record one.');
+ h+=rows.length?rows.map(x=>'<article class="cd" data-e="log:'+x.id+'"><div class="hd"><div><b>'+logLabel(x)+'</b><small>'+esc(x.date||'')+(x.time?' '+esc(x.time):'')+(x.note?' \u00B7 '+esc(x.note):'')+'</small></div><span class="am">'+potOf(x)+'</span><button class="delx" data-act="dellog:'+x.id+'" aria-label="Delete entry">\u00D7</button></div></article>').join(''):empty(exCat==='All'?'No expenses this month':'No '+exCat+' expenses this month','Use the form above to record one.');
  return h}
 
 const TABS=[['over','Overview',vOver],['cards','Cards',vCards],['log','Rotation',vLog],['buf','Buffer',vBuf],['mon','Monthly',vMon]];
@@ -507,16 +508,16 @@ cards:[['bank','Bank','t','',1],['name','Card name','t'],['last4','Last 4 digits
 emis:[['card','On card','c'],['label','What it is','t','',1],['amt','Principal converted','m'],['rate','Interest % per year','m'],['ten','Tenure in months','m'],
  ['start','First instalment date','date'],['inst','Instalment amount','m','Leave blank to calculate it'],['fee','Processing fee paid','m']],
 loans:[['name','Lender or loan','t','',1],['out','Outstanding','m'],['emi','EMI per month','m'],['rate','Interest % per year','m'],['due','EMI day of month','d']],
-log:[['date','Date','date'],['card','Card','c'],['kind','Type','s',['APDCL draw','Bill paid','Cash in','Other spend','Lend','Collect','Borrow','Repay','Transfer','Salary','CC extra','Loan taken','Expense','Loan EMI']],['pot','Buffer pot','s',['Bank','Cash']],['person','Person','t','For Lend / Collect / Borrow / Repay — the person'],['amt','Amount','m'],['fee','Fees lost','m','Gateway or wallet fee, GST, late fee, interest'],['mode','Consumer paid by','s',['','Cash','Bank']],['note','Consumer / bill','t','Example: APDCL prepaid recharge, consumer name or number']]};
+log:[['date','Date','date'],['time','Time','time'],['card','Card','c'],['kind','Type','s',['APDCL draw','Bill paid','Cash in','Other spend','Lend','Collect','Borrow','Repay','Transfer','Salary','CC extra','Loan taken','Expense','Loan EMI']],['pot','Buffer pot','s',['Bank','Cash']],['person','Person','t','For Lend / Collect / Borrow / Repay — the person'],['amt','Amount','m'],['fee','Fees lost','m','Gateway or wallet fee, GST, late fee, interest'],['mode','Consumer paid by','s',['','Cash','Bank']],['note','Consumer / bill','t','Example: APDCL prepaid recharge, consumer name or number']]};
 const TT={cards:'card',emis:'EMI',loans:'loan',log:'rotation entry'};
 function fld(f,v){const k=f[0],l=f[1],t=f[2],h=f[3],r=f[4]?' required':'';let i;
  if(t==='s')i='<select name="'+k+'">'+h.map(o=>'<option'+(o===v?' selected':'')+'>'+o+'</option>').join('')+'</select>';
  else if(t==='c')i='<select name="'+k+'"><option value="">—</option>'+S.cards.map(c=>'<option value="'+c.id+'"'+(c.id===v?' selected':'')+'>'+cname(c)+'</option>').join('')+'</select>';
  else if(t==='mo')i='<input name="'+k+'" type="month" value="'+moToInput(v)+'">';
- else i='<input name="'+k+'" value="'+esc(v)+'"'+r+' '+(t==='m'?'type="number" step="any" inputmode="decimal"':t==='d'?'type="number" min="1" max="31" inputmode="numeric"':t==='date'?'type="date"':t==='n'?'type="text" maxlength="4" inputmode="numeric"':'type="text"')+'>';
+ else i='<input name="'+k+'" value="'+esc(v)+'"'+r+' '+(t==='m'?'type="number" step="any" inputmode="decimal"':t==='d'?'type="number" min="1" max="31" inputmode="numeric"':t==='date'?'type="date"':t==='time'?'type="time"':t==='n'?'type="text" maxlength="4" inputmode="numeric"':'type="text"')+'>';
  return'<label>'+l+i+(h&&t!=='s'?'<small>'+h+'</small>':'')+'</label>'}
 function edit(k,id,pre){if(k==='emis'&&!S.cards.length){alert('Add a card first, then add its EMIs.');return}
- const it=id?S[k].find(x=>x.id===id):Object.assign({date:new Date().toISOString().slice(0,10)},pre||{});
+ const it=id?S[k].find(x=>x.id===id):Object.assign({date:new Date().toISOString().slice(0,10),time:nowT()},pre||{});
  const dg=$('#dg');dg.dataset.k=k;dg.dataset.id=id||'';dg.dataset.loan=(pre&&pre.loan)||'';$('#dgt').textContent=(id?'Edit ':'Add ')+TT[k];
  $('#dgf').innerHTML=SC[k].map(f=>fld(f,it[f[0]]!=null?it[f[0]]:(f[0]==='owner'?'Mine':''))).join('');
  $('#del').hidden=!id;$('#more').hidden=!!id||k==='cards'||k==='loans';dg.showModal()}
@@ -555,7 +556,7 @@ document.addEventListener('click',ev=>{const t=ev.target.closest('[data-e],[data
  else if(d.act==='bufccx')edit('log','',{kind:'CC extra'});
  else if(d.act==='bufloan')edit('log','',{kind:'Loan taken'});
  else if(d.act==='bufemi')edit('log','',{kind:'Loan EMI',pot:'Bank'});
- else if(d.act==='addexpense'){const a=+((($('#ex-amt')||{}).value)||0),c=(($('#ex-cat')||{}).value||'Other'),dt=(($('#ex-date')||{}).value||new Date().toISOString().slice(0,10)),p=(($('#ex-pot')||{}).value||'Bank'),n=(($('#ex-note')||{}).value||'');if(!a||a<=0){alert('Type the expense amount first.');return}S.log.push({id:uid(),date:dt,card:'',kind:'Expense',amt:a,fee:0,mode:'',pot:p,person:'',note:n,cat:c});save()}
+ else if(d.act==='addexpense'){const a=+((($('#ex-amt')||{}).value)||0),c=(($('#ex-cat')||{}).value||'Other'),dt=(($('#ex-date')||{}).value||new Date().toISOString().slice(0,10)),tm=(($('#ex-time')||{}).value||nowT()),p=(($('#ex-pot')||{}).value||'Bank'),n=(($('#ex-note')||{}).value||'');if(!a||a<=0){alert('Type the expense amount first.');return}S.log.push({id:uid(),date:dt,time:tm,card:'',kind:'Expense',amt:a,fee:0,mode:'',pot:p,person:'',note:n,cat:c});save()}
  else if(d.act==='addcat'){const nm=String((($('#ex-newcat')||{}).value)||'').trim();if(!nm){alert('Type a category name first.');return}if(!S.set)S.set={salary:0,fore:3};if(!S.set.cats)S.set.cats=[];if(!allCats().includes(nm))S.set.cats.push(nm);save()}
  else if(d.act==='tglbufset'){bufSetOpen=!bufSetOpen;render()}
  else if(d.act==='addloan')edit('loans','');
@@ -568,7 +569,7 @@ document.addEventListener('click',ev=>{const t=ev.target.closest('[data-e],[data
  else if(d.act&&d.act.slice(0,7)==='dellog:'){const id=d.act.slice(7);const it=S.log.find(x=>x.id===id);if(!it)return;if(!confirm('Delete this entry?'))return;S.log=S.log.filter(x=>x.id!==id);if(it.card)adjOut(it.card,-outFx(it.kind,it.amt));save()}
  else if(d.act==='snap')snap();
  else if(d.act==='imp')$('#imp').click();
- else if(d.act==='expcsv'){const rows=expRows();const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';const csv=['Date,Category,Amount,Pot,Note'].concat(rows.map(x=>[x.date||'',expCat(x),+x.amt||0,potOf(x),x.note||''].map(q).join(','))).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='expenses-'+monYM+'.csv';a.click()}
+ else if(d.act==='expcsv'){const rows=expRows();const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';const csv=['Date,Time,Category,Amount,Pot,Note'].concat(rows.map(x=>[x.date||'',x.time||'',expCat(x),+x.amt||0,potOf(x),x.note||''].map(q).join(','))).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='expenses-'+monYM+'.csv';a.click()}
  else if(d.act==='exp'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));a.download='debt-tracker-'+new Date().toISOString().slice(0,10)+'.json';a.click()}});
 document.addEventListener('change',ev=>{const t=ev.target;if(t.dataset&&t.dataset.set){S.set[t.dataset.set]=+t.value||0;save()}if(t.dataset&&t.dataset.buf){if(!S.buf)S.buf={bank0:0,cash0:0,start:null,people:[]};const f=t.dataset.buf;if(f==='start'){S.buf.start=t.value||null}else{S.buf[f]=+t.value||0;if(!S.buf.start)S.buf.start=new Date().toISOString().slice(0,10)}save()}if(t.dataset&&t.dataset.mon){if(t.value)monYM=t.value;render()}if(t.dataset&&t.dataset.exf){exCat=t.value;render()}if(t.dataset&&t.dataset.exs){exSort=t.value;render()}});
 $('#imp').onchange=ev=>{const f=ev.target.files[0];if(!f)return;const r=new FileReader();
