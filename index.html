@@ -237,6 +237,7 @@ const openCards=new Set();
 const openBuckets=new Set();
 let bufSetOpen=false;
 let monYM=new Date().toISOString().slice(0,7);
+let exCat='All',exSort='new';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const inr=n=>'\u20B9'+Math.round(n||0).toLocaleString('en-IN');
@@ -466,12 +467,16 @@ function vBuf(){const b=bufBal(),ym=new Date().toISOString().slice(0,7);
  h+='<h2>Move between pots</h2><div class="pn"><label>Amount<input id="tr-amt" type="number" step="any" inputmode="decimal" placeholder="0"></label><label>From<select id="tr-from"><option>Bank</option><option>Cash</option></select></label><small>Moves money from one pot to the other. Total buffer stays the same. Example: someone pays you UPI and you give them cash — move from Cash to Bank.</small><div class="act"><button data-act="transfer" class="pr">Move</button></div></div>';
  h+='<h2>Buffer movements</h2>'+(moves.length?moves.map(x=>'<article class="cd" data-e="log:'+x.id+'"><div class="hd"><div><b>'+logLabel(x)+'</b><small>'+esc(x.date||'')+(x.note?' · '+esc(x.note):'')+'</small></div><span class="am">'+potOf(x)+'</span><button class="delx" data-act="dellog:'+x.id+'" aria-label="Delete entry">×</button></div></article>').join(''):empty('No buffer entries yet','Log cash in, other spending, lending, collections and transfers here.'));
  return h}
+/* Expenses view: 'Loan EMI' entries count as expenses under the 'Loan EMI' category (cat is set on save; older entries fall back here). exCat/exSort filter and sort the list. */
+function expCat(x){return x.cat||(x.kind==='Loan EMI'?'Loan EMI':'Other')}
+function expRows(){const exs=S.log.filter(x=>(x.kind==='Expense'||x.kind==='Loan EMI')&&bufCounts(x)&&(x.date||'').startsWith(monYM));const f=exs.filter(x=>exCat==='All'||expCat(x)===exCat);return f.slice().sort((a,b)=>exSort==='old'?((a.date||'')<(b.date||'')?-1:1):exSort==='high'?((+b.amt||0)-(+a.amt||0)):exSort==='low'?((+a.amt||0)-(+b.amt||0)):((b.date||'')<(a.date||'')?-1:1))}
 function vMon(){
  const ym=monYM, m=bufMonth(ym);
- const exs=S.log.filter(x=>x.kind==='Expense'&&bufCounts(x)&&(x.date||'').startsWith(ym)).slice().sort((a,b)=>(b.date||'')<(a.date||'')?-1:1);
+ const exs=S.log.filter(x=>(x.kind==='Expense'||x.kind==='Loan EMI')&&bufCounts(x)&&(x.date||'').startsWith(ym)).slice().sort((a,b)=>(b.date||'')<(a.date||'')?-1:1);
  const cats=allCats();
  const catT={}; cats.forEach(c=>catT[c]=0);
- exs.forEach(x=>{const c=x.cat||'Other';catT[c]=(catT[c]||0)+(+x.amt||0)});
+ exs.forEach(x=>{const c=expCat(x);catT[c]=(catT[c]||0)+(+x.amt||0)});
+ const dispCats=cats.slice(); if(exs.some(x=>x.kind==='Loan EMI')&&!dispCats.includes('Loan EMI'))dispCats.push('Loan EMI');
  const inRows=[['Salary',m.inn.Salary],['Cash in',m.inn['Cash in']],['CC extra (over rotation)',m.inn['CC extra']],['Loan taken',m.inn['Loan taken']],['Collected',m.inn.Collect],['Borrowed',m.inn.Borrow],['APDCL draws',m.inn['APDCL draw']]].filter(r=>r[1]>0);
  const outRows=[['Bill paid',m.outt['Bill paid']],['Expenses',m.outt.Expense],['Other spend',m.outt['Other spend']],['Lent',m.outt.Lend],['Repaid',m.outt.Repay],['Loan EMI',m.outt['Loan EMI']]].filter(r=>r[1]>0);
  let h='<div class="pn"><label>Month<input type="month" data-mon="ym" value="'+ym+'"></label></div>';
@@ -479,8 +484,10 @@ function vMon(){
  h+='<h2>Money in</h2><div class="pn">'+(inRows.length?inRows.map(r=>'<div class="row"><span>'+r[0]+'</span><span>'+(r[0]==='Salary'?'₹•••':'+'+inr(r[1]))+'</span></div>').join(''):'<small>No money in this month.</small>')+'</div>';
  h+='<h2>Money out</h2><div class="pn">'+(outRows.length?outRows.map(r=>'<div class="row"><span>'+r[0]+'</span><span>−'+inr(r[1])+'</span></div>').join(''):'<small>No money out this month.</small>')+'</div>';
  h+='<h2>Add an expense</h2><div class="pn"><label>Amount<input id="ex-amt" type="number" step="any" inputmode="decimal" placeholder="0"></label><label>Category<select id="ex-cat">'+cats.map(c=>'<option>'+c+'</option>').join('')+'</select></label><label>Date<input id="ex-date" type="date" value="'+new Date().toISOString().slice(0,10)+'"></label><label>Pot<select id="ex-pot"><option>Bank</option><option>Cash</option></select></label><label>What for<input id="ex-note" type="text" placeholder="Groceries, petrol…"></label><div class="act"><button data-act="addexpense" class="pr">Save expense</button></div><label>Add a category<input id="ex-newcat" type="text" placeholder="e.g. Gifts"></label><div class="act"><button data-act="addcat" class="pr">Add category</button></div></div>';
- h+='<h2>Expenses by category</h2><div class="pn">'+cats.map(c=>'<div class="row"><span>'+c+'</span><span>'+inr(catT[c]||0)+'</span></div>').join('')+'<div class="row"><span><b>Total expenses</b></span><span><b>'+inr(m.outt.Expense)+'</b></span></div></div>';
- h+='<h2>Expenses this month</h2>'+(exs.length?exs.map(x=>'<article class="cd" data-e="log:'+x.id+'"><div class="hd"><div><b>'+logLabel(x)+'</b><small>'+esc(x.date||'')+(x.note?' · '+esc(x.note):'')+'</small></div><span class="am">'+potOf(x)+'</span><button class="delx" data-act="dellog:'+x.id+'" aria-label="Delete entry">×</button></div></article>').join(''):empty('No expenses this month','Use the form above to record one.'));
+ h+='<h2>Expenses by category</h2><div class="pn">'+dispCats.map(c=>'<div class="row"><span>'+c+'</span><span>'+inr(catT[c]||0)+'</span></div>').join('')+'<div class="row"><span><b>Total expenses</b></span><span><b>'+inr(sum(Object.values(catT)))+'</b></span></div></div>';
+ const rows=expRows();
+ h+='<h2>Expenses this month</h2><div class="pn"><label>Category<select data-exf="1">'+['All'].concat(dispCats).map(c=>'<option'+(c===exCat?' selected':'')+'>'+c+'</option>').join('')+'</select></label><label>Sort<select data-exs="1">'+[['new','Newest first'],['old','Oldest first'],['high','Amount: high to low'],['low','Amount: low to high']].map(o=>'<option value="'+o[0]+'"'+(o[0]===exSort?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></label><div class="act"><button data-act="expcsv">Export expenses CSV</button></div><small>'+rows.length+' shown \u00B7 '+inr(sum(rows.map(x=>+x.amt||0)))+'</small></div>';
+ h+=rows.length?rows.map(x=>'<article class="cd" data-e="log:'+x.id+'"><div class="hd"><div><b>'+logLabel(x)+'</b><small>'+esc(x.date||'')+(x.note?' \u00B7 '+esc(x.note):'')+'</small></div><span class="am">'+potOf(x)+'</span><button class="delx" data-act="dellog:'+x.id+'" aria-label="Delete entry">\u00D7</button></div></article>').join(''):empty(exCat==='All'?'No expenses this month':'No '+exCat+' expenses this month','Use the form above to record one.');
  return h}
 
 const TABS=[['over','Overview',vOver],['cards','Cards',vCards],['log','Rotation',vLog],['buf','Buffer',vBuf],['mon','Monthly',vMon]];
@@ -514,7 +521,7 @@ function edit(k,id,pre){if(k==='emis'&&!S.cards.length){alert('Add a card first,
  $('#dgf').innerHTML=SC[k].map(f=>fld(f,it[f[0]]!=null?it[f[0]]:(f[0]==='owner'?'Mine':''))).join('');
  $('#del').hidden=!id;$('#more').hidden=!!id||k==='cards'||k==='loans';dg.showModal()}
 function commit(again){const dg=$('#dg'),k=dg.dataset.k,id=dg.dataset.id,fd=new FormData($('#fm')),o={};
- SC[k].forEach(f=>{let v=fd.get(f[0]);if(f[2]==='m'||f[2]==='d')v=v===''||v==null?'':+v;else if(f[2]==='mo')v=inputToMo(v);o[f[0]]=v}); if(k==='log'&&dg.dataset.loan)o.loan=dg.dataset.loan;
+ SC[k].forEach(f=>{let v=fd.get(f[0]);if(f[2]==='m'||f[2]==='d')v=v===''||v==null?'':+v;else if(f[2]==='mo')v=inputToMo(v);o[f[0]]=v}); if(k==='log'&&dg.dataset.loan)o.loan=dg.dataset.loan; if(k==='log'&&o.kind==='Loan EMI'&&!o.cat)o.cat='Loan EMI';
  if(id){const old=S[k].find(x=>x.id===id);const oldStmt=k==='cards'&&old?+old.stmt||0:0;const oldMo=k==='cards'&&old?old.stmtMo||'':'';if(k==='log'&&old)adjOut(old.card,-outFx(old.kind,old.amt));Object.assign(old,o);if(k==='cards'&&!o.stmtMo)old.stmtMo=(+old.stmt>0&&+old.stmt!==oldStmt)?new Date().getFullYear()+'-'+new Date().getMonth():oldMo;if(k==='log')adjOut(o.card,outFx(o.kind,o.amt))}else{o.id=uid();if(k==='cards'&&+o.stmt>0&&!o.stmtMo)o.stmtMo=new Date().getFullYear()+'-'+new Date().getMonth();if(k==='log'&&o.kind==='Bill paid'&&o.bill==null){const c=card(o.card);o.bill=c&&+c.stmt>0?+c.stmt:+o.amt||0}else if(k==='log'&&o.kind==='APDCL draw'&&o.bill==null){const c=card(o.card);if(c&&+c.stmt>0)o.bill=+c.stmt}S[k].push(o);if(k==='log')adjOut(o.card,outFx(o.kind,o.amt))}
  dg.close();save();if(again)edit(k,'',{card:o.card})}
 $('#fm').onsubmit=e=>{e.preventDefault();commit(false)};
@@ -561,8 +568,9 @@ document.addEventListener('click',ev=>{const t=ev.target.closest('[data-e],[data
  else if(d.act&&d.act.slice(0,7)==='dellog:'){const id=d.act.slice(7);const it=S.log.find(x=>x.id===id);if(!it)return;if(!confirm('Delete this entry?'))return;S.log=S.log.filter(x=>x.id!==id);if(it.card)adjOut(it.card,-outFx(it.kind,it.amt));save()}
  else if(d.act==='snap')snap();
  else if(d.act==='imp')$('#imp').click();
+ else if(d.act==='expcsv'){const rows=expRows();const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';const csv=['Date,Category,Amount,Pot,Note'].concat(rows.map(x=>[x.date||'',expCat(x),+x.amt||0,potOf(x),x.note||''].map(q).join(','))).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='expenses-'+monYM+'.csv';a.click()}
  else if(d.act==='exp'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));a.download='debt-tracker-'+new Date().toISOString().slice(0,10)+'.json';a.click()}});
-document.addEventListener('change',ev=>{const t=ev.target;if(t.dataset&&t.dataset.set){S.set[t.dataset.set]=+t.value||0;save()}if(t.dataset&&t.dataset.buf){if(!S.buf)S.buf={bank0:0,cash0:0,start:null,people:[]};const f=t.dataset.buf;if(f==='start'){S.buf.start=t.value||null}else{S.buf[f]=+t.value||0;if(!S.buf.start)S.buf.start=new Date().toISOString().slice(0,10)}save()}if(t.dataset&&t.dataset.mon){if(t.value)monYM=t.value;render()}});
+document.addEventListener('change',ev=>{const t=ev.target;if(t.dataset&&t.dataset.set){S.set[t.dataset.set]=+t.value||0;save()}if(t.dataset&&t.dataset.buf){if(!S.buf)S.buf={bank0:0,cash0:0,start:null,people:[]};const f=t.dataset.buf;if(f==='start'){S.buf.start=t.value||null}else{S.buf[f]=+t.value||0;if(!S.buf.start)S.buf.start=new Date().toISOString().slice(0,10)}save()}if(t.dataset&&t.dataset.mon){if(t.value)monYM=t.value;render()}if(t.dataset&&t.dataset.exf){exCat=t.value;render()}if(t.dataset&&t.dataset.exs){exSort=t.value;render()}});
 $('#imp').onchange=ev=>{const f=ev.target.files[0];if(!f)return;const r=new FileReader();
  r.onload=()=>{try{const oldCards={};(S.cards||[]).forEach(c=>oldCards[c.id]=+c.stmt||0);S=Object.assign(D(),JSON.parse(r.result));stampBillMonths(oldCards);stampBills();stampDraws();save()}catch(e){alert('That file is not a valid backup.')}};r.readAsText(f)};
 
