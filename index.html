@@ -635,15 +635,19 @@ document.addEventListener('input',ev=>{const t=ev.target;if(!t||!t.id)return;if(
 $('#imp').onchange=ev=>{const f=ev.target.files[0];if(!f)return;const r=new FileReader();
  r.onload=()=>{try{const oldCards={};(S.cards||[]).forEach(c=>oldCards[c.id]=+c.stmt||0);S=Object.assign(D(),JSON.parse(r.result));stampBillMonths(oldCards);stampBills();stampDraws();save()}catch(e){alert('That file is not a valid backup.')}};r.readAsText(f)};
 
-/* Firebase sync: Google sign-in, one Firestore doc per user, newest write wins */
+/* Firebase sync: Google sign-in, one Firestore doc per user. Empty never overwrites non-empty, either way: a fresh browser pulls the cloud data, and a device holding data repairs an empty cloud. */
 function st(t){const b=$('#sync');b.textContent=t;b.dataset.s=t}
 function initFB(){if(!LIVE){st('Local copy — sync off');return}if(!FB||!window.firebase){st('Local only');return}
  firebase.initializeApp(FB);
  firebase.auth().onAuthStateChanged(u=>{user=u;if(!u){ref=null;st('Sign in to sync');return}
   ref=firebase.firestore().doc('debtTracker/'+u.uid);st('Syncing\u2026');
   ref.onSnapshot(s=>{const d=s.data();
-   if(d&&d.t>S.t){S=Object.assign(D(),d.s);const _sb=stampBills(),_sd=stampDraws(),_sm=stampBillMonths();if(_sb||_sd||_sm){save()}else{try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}render()}}
-   else if(!d||d.t<S.t)ref.set({s:JSON.parse(JSON.stringify(S)),t:S.t});
+   const localEmpty=!S.cards||S.cards.length===0;
+   const cloudEmpty=!d||!d.s||!d.s.cards||d.s.cards.length===0;
+   if(!d){if(!localEmpty)ref.set({s:JSON.parse(JSON.stringify(S)),t:S.t});}
+   else if(cloudEmpty&&!localEmpty){ref.set({s:JSON.parse(JSON.stringify(S)),t:S.t});}
+   else if(!cloudEmpty&&(localEmpty||d.t>S.t)){S=Object.assign(D(),d.s);const _sb=stampBills(),_sd=stampDraws(),_sm=stampBillMonths();if(_sb||_sd||_sm){save()}else{try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}render()}}
+   else if(!cloudEmpty&&!localEmpty&&d.t<S.t)ref.set({s:JSON.parse(JSON.stringify(S)),t:S.t});
    st('Synced')},()=>st('Sync blocked'))})}
 $('#sync').onclick=()=>{if(LIVE&&FB&&window.firebase&&!user)firebase.auth().signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>alert(e.message))};
 function seedRewards(){if(!S.rewards)S.rewards=[];if(S.rewSeeded)return false;if(S.rewards.some(x=>+x.amt===1071&&(x.date||'')==='2026-11-29')){S.rewSeeded=true;return true}S.rewards.push({id:uid(),date:'2026-11-29',card:'ICICI Amazon Pay \u2022\u20226006',amt:1071,note:'Monthly reward points'});S.rewSeeded=true;return true}
