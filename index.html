@@ -644,8 +644,13 @@ function snapMaybe(){
     if(!ref||!user)return;
     if(!S.cards||!S.cards.length)return;
     if(S.snapDay===snapDayStr())return;
-    S.snapDay=snapDayStr();
-    firebase.firestore().doc('debtTrackerHistory/'+user.uid+'/versions/'+Date.now()).set({s:JSON.parse(JSON.stringify(S)),t:S.t}).catch(function(){});
+    var day=snapDayStr();
+    var snap=JSON.parse(JSON.stringify(S));
+    firebase.firestore().doc('debtTrackerHistory/'+user.uid+'/versions/'+Date.now()).set({s:snap,t:S.t}).then(function(){
+      S.snapDay=day;
+      try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}
+      loadVersions();
+    }).catch(function(){});
   }catch(e){}
 }
 let VERLIST=[];
@@ -666,6 +671,9 @@ function loadVersions(){
       VERLIST.slice(14).forEach(v=>{firebase.firestore().doc('debtTrackerHistory/'+user.uid+'/versions/'+v.id).delete().catch(function(){})});
       VERLIST=VERLIST.slice(0,14);
     }
+    var today=snapDayStr();
+    var hasToday=VERLIST.some(function(v){var d=new Date(v.t);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')===today});
+    if(!hasToday&&S.snapDay===today){S.snapDay='';snapMaybe();}
     const el=document.getElementById('verlist');if(el)el.innerHTML=vVerList();
   }).catch(function(){VERLIST=[];const el=document.getElementById('verlist');if(el)el.innerHTML=vVerList()});
 }
