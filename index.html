@@ -357,7 +357,7 @@ function cardArt(c){const u=cardImg(c);if(!u)return'<span class="bd" style="back
 const empty=(t,h)=>'<div class="em"><b>'+t+'</b>'+h+'</div>';
 const cname=c=>c?esc(c.bank+' '+(c.name||''))+(c.last4?' \u2022\u2022'+esc(c.last4):''):'Unassigned';
 
-function save(){S.t=Date.now();try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}
+function save(){S.t=Date.now();snapMaybe();try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}
  if(ref)ref.set({s:JSON.parse(JSON.stringify(S)),t:S.t}).catch(()=>st('Sync failed'));render()}
 
 /* EMI maths: paid count from first-instalment date, reducing-balance principal */
@@ -415,6 +415,7 @@ function vOver(){const m=M(),sal=+S.set.salary||0;
  h+='<h2>Settings and backup</h2><div class="pn"><label>Net monthly salary<input type="'+(salShow?'number':'password')+'" inputmode="decimal" data-set="salary" value="'+(S.set.salary||'')+'"> <button type="button" data-act="tglsal">'+(salShow?'Hide':'Show')+'</button></label>'+
  '<label>Foreclosure charge on EMIs (%)<input type="number" step="any" inputmode="decimal" data-set="fore" value="'+(S.set.fore||'')+'"></label>'+
  '<div class="act"><button data-act="exp">Export backup</button><button data-act="imp">Import backup</button></div></div>';
+ h+='<h2>Version history</h2><div class="pn"><small>Snapshots are saved automatically, at most once a day. Restoring replaces your current data.</small><div id="verlist">'+vVerList()+'</div></div>';
  return h}
 
 function vCards(){if(!S.cards.length)return empty('No cards yet','Enter the total outstanding from your bank app, not only the statement bill.');
@@ -628,6 +629,7 @@ document.addEventListener('click',ev=>{const t=ev.target.closest('[data-e],[data
  else if(d.act&&d.act.slice(0,6)==='delrd:'){const id=d.act.slice(6);if(!S.redeemed)return;if(!confirm('Delete this redemption?'))return;S.redeemed=S.redeemed.filter(x=>x.id!==id);save()}
  else if(d.act==='snap')snap();
  else if(d.act==='imp')$('#imp').click();
+ else if(d.act&&d.act.slice(0,11)==='verrestore:')restoreVer(d.act.slice(11));
  else if(d.act==='expcsv'){const rows=expRows();const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';const csv=['Date,Time,Category,Amount,Pot,Note'].concat(rows.map(x=>[x.date||'',x.time||'',expCat(x),+x.amt||0,potOf(x),x.note||''].map(q).join(','))).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='expenses-'+monYM+'.csv';a.click()}
  else if(d.act==='exp'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));a.download='debt-tracker-'+new Date().toISOString().slice(0,10)+'.json';a.click()}});
 document.addEventListener('change',ev=>{const t=ev.target;if(t.dataset&&t.dataset.set){S.set[t.dataset.set]=+t.value||0;save()}if(t.dataset&&t.dataset.buf){if(!S.buf)S.buf={bank0:0,cash0:0,start:null,people:[]};const f=t.dataset.buf;if(f==='start'){S.buf.start=t.value||null}else{S.buf[f]=+t.value||0;if(!S.buf.start)S.buf.start=new Date().toISOString().slice(0,10)}save()}if(t.dataset&&t.dataset.mon){if(t.value)monYM=t.value;render()}if(t.dataset&&t.dataset.exf){exCat=t.value;render()}if(t.dataset&&t.dataset.exs){exSort=t.value;render()}if(t.id==='rw-card')convPts('rw');if(t.id==='rd-card')convPts('rd');});
@@ -635,12 +637,54 @@ document.addEventListener('input',ev=>{const t=ev.target;if(!t||!t.id)return;if(
 $('#imp').onchange=ev=>{const f=ev.target.files[0];if(!f)return;const r=new FileReader();
  r.onload=()=>{try{const oldCards={};(S.cards||[]).forEach(c=>oldCards[c.id]=+c.stmt||0);S=Object.assign(D(),JSON.parse(r.result));stampBillMonths(oldCards);stampBills();stampDraws();save()}catch(e){alert('That file is not a valid backup.')}};r.readAsText(f)};
 
+/* Version history (fail-safe): automatic snapshots, at most one a day, last 14 kept. */
+function snapDayStr(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function snapMaybe(){
+  try{
+    if(!ref||!user)return;
+    if(!S.cards||!S.cards.length)return;
+    if(S.snapDay===snapDayStr())return;
+    S.snapDay=snapDayStr();
+    firebase.firestore().doc('debtTrackerHistory/'+user.uid+'/versions/'+Date.now()).set({s:JSON.parse(JSON.stringify(S)),t:S.t}).catch(function(){});
+  }catch(e){}
+}
+let VERLIST=[];
+function vVerList(){
+  if(!user)return '<small>Sign in to see version history.</small>';
+  if(!VERLIST.length)return '<small>No snapshots yet. One is saved automatically, at most once a day, when you change something.</small>';
+  return VERLIST.map(v=>{
+    const dt=new Date(v.t);
+    const lab=dt.toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})+' '+dt.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});
+    return '<div class="row"><span>'+lab+'</span><span><button data-act="verrestore:'+v.id+'">Restore</button></span></div>';
+  }).join('');
+}
+function loadVersions(){
+  if(!ref||!user){VERLIST=[];const el=document.getElementById('verlist');if(el)el.innerHTML=vVerList();return}
+  firebase.firestore().collection('debtTrackerHistory/'+user.uid+'/versions').get().then(q=>{
+    VERLIST=q.docs.map(doc=>({id:doc.id,t:+(doc.data().t||doc.id)})).sort((a,b)=>b.t-a.t);
+    if(VERLIST.length>14){
+      VERLIST.slice(14).forEach(v=>{firebase.firestore().doc('debtTrackerHistory/'+user.uid+'/versions/'+v.id).delete().catch(function(){})});
+      VERLIST=VERLIST.slice(0,14);
+    }
+    const el=document.getElementById('verlist');if(el)el.innerHTML=vVerList();
+  }).catch(function(){VERLIST=[];const el=document.getElementById('verlist');if(el)el.innerHTML=vVerList()});
+}
+function restoreVer(id){
+  const v=VERLIST.find(x=>x.id===id);if(!v||!user)return;
+  const dt=new Date(v.t);
+  const lab=dt.toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})+' '+dt.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});
+  if(!confirm('Restore the version from '+lab+'? Your current data will be replaced.'))return;
+  firebase.firestore().doc('debtTrackerHistory/'+user.uid+'/versions/'+id).get().then(doc=>{
+    const dd=doc.data();if(!dd||!dd.s){alert('That version could not be read.');return}
+    S=Object.assign(D(),dd.s);save();loadVersions();
+  }).catch(function(){alert('Could not load that version.')});
+}
 /* Firebase sync: Google sign-in, one Firestore doc per user. Empty never overwrites non-empty, either way: a fresh browser pulls the cloud data, and a device holding data repairs an empty cloud. */
 function st(t){const b=$('#sync');b.textContent=t;b.dataset.s=t}
 function initFB(){if(!LIVE){st('Local copy — sync off');return}if(!FB||!window.firebase){st('Local only');return}
  firebase.initializeApp(FB);
- firebase.auth().onAuthStateChanged(u=>{user=u;if(!u){ref=null;st('Sign in to sync');return}
-  ref=firebase.firestore().doc('debtTracker/'+u.uid);st('Syncing\u2026');
+ firebase.auth().onAuthStateChanged(u=>{user=u;if(!u){ref=null;VERLIST=[];st('Sign in to sync');return}
+  ref=firebase.firestore().doc('debtTracker/'+u.uid);st('Syncing\u2026');loadVersions();
   ref.onSnapshot(s=>{const d=s.data();
    const localEmpty=!S.cards||S.cards.length===0;
    const cloudEmpty=!d||!d.s||!d.s.cards||d.s.cards.length===0;
