@@ -601,7 +601,7 @@ async function geminiCall(prompt,file){
  const parts=[{text:prompt}];
  if(file)parts.push({inline_data:{mime_type:file.mime,data:file.data}});
  const body={contents:[{parts}],generationConfig:{responseMimeType:'application/json',temperature:0.2}};
- const models=['gemini-3.8-flash','gemini-flash-latest','gemini-2.5-flash'];
+ const models=['gemini-3.5-flash-lite','gemini-flash-latest','gemini-2.5-flash'];
  let lastErr='';
  for(const m of models){
   const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify(body)});
