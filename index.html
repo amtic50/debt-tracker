@@ -176,6 +176,10 @@ label small{display:block;font-weight:400;color:var(--mut);margin-top:3px}
 input,select{width:100%;margin-top:6px;font:inherit;font-size:16px;padding:12px 14px;border:0;border-radius:14px;background:var(--s2);color:var(--ink)}
 input:focus-visible,select:focus-visible{background:var(--s);outline-offset:0}
 
+.gmsg{padding:10px 12px;border-radius:14px;margin:0 0 8px;white-space:normal;word-break:break-word}
+.gmsg.me{background:var(--ac-soft);margin-left:36px}
+.gmsg.ai{background:var(--s2);margin-right:36px}
+textarea{width:100%;margin-top:6px;font:inherit;font-size:16px;padding:12px 14px;border:0;border-radius:14px;background:var(--s2);color:var(--ink)}
 /* dialog */
 dialog{width:calc(100% - 24px);max-width:520px;max-height:90vh;border:0;border-radius:26px;background:var(--s);color:var(--ink);padding:22px 20px 0;overflow:auto;box-shadow:0 30px 80px -20px rgba(0,0,0,.5)}
 dialog::backdrop{background:rgba(10,15,28,.55);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
@@ -547,14 +551,118 @@ function vRew(){
  h+='<h2>All redemptions</h2>'+((S.redeemed||[]).length?(S.redeemed||[]).slice().sort((a,b)=>(b.date||'')<(a.date||'')?-1:1).map(x=>'<article class="cd"><div class="hd"><div><b>'+esc(x.card||'Other')+'</b><small>'+esc(x.date||'')+(x.pts?' \u00B7 '+esc(x.pts)+' pts':'')+(x.note?' \u00B7 '+esc(x.note):'')+'</small></div><span class="am pos">+'+inr(x.amt)+'</span><button class="delx" data-act="delrd:'+x.id+'" aria-label="Delete entry">\u00D7</button></div></article>').join(''):empty('No redemptions yet','Log one when you encash points yourself.'));
  return h}
 
-const TABS=[['over','Overview',vOver],['cards','Cards',vCards],['log','Rotation',vLog],['buf','Buffer',vBuf],['mon','Monthly',vMon],['rew','Rewards',vRew]];
+
+/* ===== Gemini chat (additive; key stays on this device only) ===== */
+const GK='debt-tracker-gemini-key';
+const GKINDS=['APDCL draw','Bill paid','Cash in','Other spend','Lend','Collect','Borrow','Repay','Transfer','Salary','CC extra','Loan taken','Expense','Loan EMI'];
+let chatMsgs=[],chatPend=null,chatFile=null,chatBusy=false,chatDraft='';
+const gkey=()=>{try{return localStorage.getItem(GK)||''}catch(e){return ''}};
+const todayStr=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+function chatSummary(){
+ const ym=todayStr().slice(0,7),b=bufBal();
+ return {today:todayStr(),buffer:{bank:Math.round(b.bank),cash:Math.round(b.cash)},
+  cards:S.cards.map(c=>({id:c.id,bank:c.bank,name:c.name,last4:c.last4,owner:c.owner||'Mine',out:+c.out||0,limit:+c.limit||0,stmt:+c.stmt||0,min:+c.min||0,dueDay:+c.due||0,paidTowardBill:Math.round(paidAmtM(c.id,ym)),remainingBill:remBill(c.id),drawnTowardBill:Math.round(sum(S.log.filter(x=>x.card===c.id&&x.kind==='APDCL draw'&&x.bill!=null&&Math.round(+x.bill||0)===billOf(c)).map(x=>+x.amt||0)))})),
+  loans:S.loans.map(l=>({name:l.name,out:+l.out||0,emi:+l.emi||0,dueDay:+l.due||0})),
+  recentLog:S.log.slice().sort((a,b2)=>(a.date||'')<(b2.date||'')?1:-1).slice(0,60).map(x=>({date:x.date,kind:x.kind,card:x.card||'',amt:+x.amt||0,pot:potOf(x),person:x.person||'',note:x.note||''})),
+  month:bufMonth(ym)};
+}
+function dailyFlags(){
+ const f=[],ym=todayStr().slice(0,7);
+ S.cards.forEach(c=>{const rem=remBill(c.id),pa=paidAmtM(c.id,ym);
+  if(+c.due&&rem>0&&dl(+c.due)<=7)f.push(cname(c).replace(/<[^>]*>/g,'')+': '+inr(rem)+' remaining, due '+dueLab(+c.due)+' ('+dl(+c.due)+' day'+(dl(+c.due)===1?'':'s')+')');
+  if(+c.min>0&&pa<+c.min&&rem>0)f.push(cname(c).replace(/<[^>]*>/g,'')+': minimum '+inr(+c.min)+' not paid yet (paid '+inr(pa)+')');
+  if(+c.limit>0&&(+c.out||0)/+c.limit>=0.9)f.push(cname(c).replace(/<[^>]*>/g,'')+': outstanding '+inr(c.out)+' is '+Math.round((+c.out||0)/+c.limit*100)+'% of limit '+inr(c.limit));
+  const dr=sum(S.log.filter(x=>x.card===c.id&&x.kind==='APDCL draw'&&x.bill!=null&&Math.round(+x.bill||0)===billOf(c)).map(x=>+x.amt||0));
+  if(dr>pa&&pa>0)f.push(cname(c).replace(/<[^>]*>/g,'')+': drawn '+inr(dr)+' is more than paid '+inr(pa)+' toward this bill');
+  if(+c.stmt>0&&pa>+c.stmt)f.push(cname(c).replace(/<[^>]*>/g,'')+': paid '+inr(pa)+' is more than bill '+inr(c.stmt));});
+ const seen={};S.log.forEach(x=>{const k=[x.date,x.kind,x.card||'',x.amt].join('|');if(seen[k])f.push('Possible duplicate: '+x.date+' '+x.kind+' '+inr(x.amt)+(x.card&&card(x.card)?' on '+cname(card(x.card)).replace(/<[^>]*>/g,''):'')+' appears twice');seen[k]=1});
+ return f;
+}
+function vChat(){
+ const has=!!gkey();
+ let h='<h2>Gemini chat</h2><div class="pn"><small>Type like: “paid 7590 in Zakir elite and took 7590”, “spent 140 cash paan”, “how much to pay this week?”, “I have 52871, which card first?”. Attach a payment screenshot to match missing entries, or a bill photo/PDF to fill bill amount, minimum and due date. Nothing is saved until you tap Save/Add. When you use this chat, your card summary and recent entries are sent to Google Gemini.</small>';
+ if(!has)h+='<div class="row"><span><b>Set up your Gemini key first</b><br><small>1. Open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> 2. Create API key 3. Paste it below. The key is saved only in this phone/browser — never in the app code, backup or cloud sync.</small></span></div>';
+ h+='<label>Gemini API key (this device only)<input id="g-key" type="password" autocomplete="off" placeholder="'+(has?'Saved on this device — paste to replace':'Paste key here')+'"></label><div class="act"><button data-act="gkeysave" class="pr">Save key</button>'+(has?'<button data-act="gkeydel">Remove key</button>':'')+'</div></div>';
+ h+='<div class="act" style="margin:0 0 10px"><button data-act="gquick:daily">Daily check</button><button data-act="gquick:week">Pay this week?</button><button data-act="gquick:month">Monthly summary</button><button data-act="gquick:plan">Rotation plan</button><button data-act="gquick:emi">EMI or minimum?</button></div>';
+ h+='<div class="pn" id="g-msgs">'+(chatMsgs.length?chatMsgs.map(m=>'<div class="gmsg '+(m.who==='me'?'me':'ai')+'">'+esc(m.text).replace(/\n/g,'<br>')+'</div>').join(''):'<small>Chat is empty. Ask, or type an entry above in plain words.</small>')+(chatBusy?'<div class="gmsg ai">Thinking…</div>':'')+'</div>';
+ if(chatPend){
+  h+='<div class="pn"><b>Check before saving</b>';
+  (chatPend.entries||[]).forEach(e=>{h+='<div class="row"><span>'+esc(e.kind)+' · '+inr(e.amt)+(e.card&&card(e.card)?'<br><small>'+cname(card(e.card))+'</small>':'')+'<br><small>'+esc(e.date)+' · '+esc(e.pot)+(e.person?' · '+esc(e.person):'')+(e.note?' · '+esc(e.note):'')+'</small></span></div>'});
+  if(chatPend.bill){const b=chatPend.bill,c=card(b.card);h+='<div class="row"><span>Update bill'+(c?'<br><small>'+cname(c)+'</small>':'')+'<br><small>Bill '+inr(b.stmt)+' · Minimum '+inr(b.min)+' · Due day '+esc(b.due||'—')+(b.stmtMo?' · Bill month '+esc(b.stmtMo):'')+'</small></span></div>'}
+  h+='<div class="act"><button data-act="gapply" class="pr">Save these</button><button data-act="gdiscard">Discard</button></div></div>';
+ }
+ h+='<div class="pn"><label>Message<textarea id="g-in" rows="3" placeholder="paid 7590 in Zakir elite and took 7590">'+esc(chatDraft)+'</textarea></label>';
+ if(chatFile)h+='<div class="row"><span><small>Attached: '+esc(chatFile.name)+'</small></span><span><button data-act="gfiledel">Remove</button></span></div>';
+ h+='<div class="act"><button data-act="gsend" class="pr">Send</button><button data-act="gattach">Attach screenshot / bill</button><button data-act="gvoice">🎤 Speak</button></div><input type="file" id="g-file" accept="image/*,.pdf" hidden></div>';
+ return h;
+}
+async function geminiCall(prompt,file){
+ const key=gkey();if(!key)throw new Error('No Gemini key saved yet. Paste your key above first.');
+ const parts=[{text:prompt}];
+ if(file)parts.push({inline_data:{mime_type:file.mime,data:file.data}});
+ const body={contents:[{parts}],generationConfig:{responseMimeType:'application/json',temperature:0.2}};
+ const models=['gemini-3.8-flash','gemini-flash-latest','gemini-2.5-flash'];
+ let lastErr='';
+ for(const m of models){
+  const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify(body)});
+  if(r.ok){const j=await r.json();const t=(((j.candidates||[])[0]||{}).content||{}).parts||[];return t.map(p=>p.text||'').join('')}
+  lastErr='Gemini error '+r.status;try{const j=await r.json();if(j.error&&j.error.message)lastErr=j.error.message}catch(e){}
+  if(r.status!==404&&r.status!==400)break;
+ }
+ throw new Error(lastErr||'Gemini call failed');
+}
+function chatPrompt(userText){
+ return 'You are the assistant inside Amit\'s personal Debt Tracker app (India, rupees). Today is '+todayStr()+'. '+
+ 'Reply ONLY with JSON: {"reply":"short plain answer or confirmation question","entries":[{"kind":"one of '+GKINDS.join('|')+'","card":"card id from data or empty","amt":number,"date":"YYYY-MM-DD","pot":"Bank or Cash","person":"","note":""}],"bill":null or {"card":"card id","stmt":number,"min":number,"due":dayOfMonth,"stmtMo":"YYYY-M with 0-indexed month"}}. '+
+ 'Rules: If the user states money movements (paid, took/drew/collected back, spent, lent, salary, etc.), propose entries; "took/collected back" after paying a card = APDCL draw on same card. Default pot Bank, date today, unless stated. Match cards by bank/name/last4/owner (e.g. Zakir elite = owner Zakir, name Elite). If card or amount is unclear, entries=[] and ask in reply — never guess. '+
+ 'If an image/PDF is attached: if it is a payment history screenshot, extract each payment, compare with recentLog, and propose ONLY missing entries (kind Bill paid unless clearly otherwise); say in reply what matched and what is missing. If it is a card bill/statement, fill "bill" with stmt/min/due/stmtMo and entries=[]. '+
+ 'For questions (how much to pay, rotation plan with a given amount, monthly summary, EMI vs minimum, daily check, duplicates): entries=[], bill=null, answer in reply using ONLY the data below, with exact rupee figures, short lines. EMI vs minimum: compare total cost, state assumptions (rate/tenure) and ask if unknown. '+
+ 'Data: '+JSON.stringify(chatSummary())+' Local daily-check flags: '+JSON.stringify(dailyFlags())+' User: '+userText;
+}
+function validatePend(o){
+ const out={entries:[],bill:null},notes=[];
+ (o.entries||[]).forEach(e=>{
+  if(!GKINDS.includes(e.kind)||!(+e.amt>0)){notes.push('Skipped an unclear entry — please retype it.');return}
+  if(e.card&&!card(e.card)){notes.push('Skipped an entry for an unknown card — tell me which card.');return}
+  if((e.kind==='Bill paid'||e.kind==='APDCL draw')&&!e.card){notes.push('Skipped a '+e.kind+' with no card — which card?');return}
+  out.entries.push({kind:e.kind,card:e.card||'',amt:Math.round(+e.amt*100)/100,date:/^\d{4}-\d{2}-\d{2}$/.test(e.date||'')?e.date:todayStr(),pot:e.pot==='Cash'?'Cash':'Bank',person:String(e.person||''),note:String(e.note||'')});
+ });
+ if(o.bill&&card(o.bill.card)&&+o.bill.stmt>0)out.bill={card:o.bill.card,stmt:+o.bill.stmt,min:+o.bill.min||0,due:+o.bill.due||0,stmtMo:/^\d{4}-\d{1,2}$/.test(o.bill.stmtMo||'')?o.bill.stmtMo:''};
+ else if(o.bill)notes.push('Bill card was unclear — tell me which card this bill is for.');
+ if(!out.entries.length&&!out.bill)return{pend:null,notes};
+ return{pend:out,notes};
+}
+async function chatSend(text){
+ text=String(text||'').trim();if(!text&&!chatFile)return;
+ chatMsgs.push({who:'me',text:text||('Attached '+(chatFile?chatFile.name:'file'))});chatDraft='';chatBusy=true;render();
+ try{
+  const raw=await geminiCall(chatPrompt(text||'Read the attached file.'),chatFile);
+  let o;try{o=JSON.parse(raw)}catch(e){o={reply:raw,entries:[],bill:null}}
+  const v=validatePend(o);chatPend=v.pend;
+  chatMsgs.push({who:'ai',text:String(o.reply||'Done.')+(v.notes.length?'\n'+v.notes.join('\n'):'')+(chatPend?'\nCheck below and tap Save these.':'')});
+ }catch(e){chatMsgs.push({who:'ai',text:String(e.message||e)})}
+ chatFile=null;chatBusy=false;render();
+}
+function chatApply(){
+ if(!chatPend)return;
+ (chatPend.entries||[]).forEach(e=>{
+  const o={id:uid(),date:e.date,time:nowT(),card:e.card||'',kind:e.kind,amt:e.amt,fee:0,mode:'',pot:e.pot,person:e.person||'',note:e.note||''};
+  if(o.kind==='Loan EMI')o.cat='Loan EMI';
+  if((o.kind==='Bill paid'||o.kind==='APDCL draw')&&o.card){const c=card(o.card);if(c&&+c.stmt>0)o.bill=+c.stmt;else if(o.kind==='Bill paid')o.bill=+o.amt}
+  S.log.push(o);adjOut(o.card,outFx(o.kind,o.amt));
+ });
+ if(chatPend.bill){const c=card(chatPend.bill.card);if(c){c.stmt=chatPend.bill.stmt;c.min=chatPend.bill.min;if(chatPend.bill.due)c.due=chatPend.bill.due;c.stmtMo=chatPend.bill.stmtMo||(new Date().getFullYear()+'-'+new Date().getMonth())}}
+ chatPend=null;chatMsgs.push({who:'ai',text:'Saved ✓'});save();
+}
+
+const TABS=[['over','Overview',vOver],['cards','Cards',vCards],['log','Rotation',vLog],['buf','Buffer',vBuf],['mon','Monthly',vMon],['rew','Rewards',vRew],['chat','Gemini',vChat]];
 const ADD={cards:'card',emis:'EMI',log:'entry'};
 const PLUS='<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
-const ICO={over:'<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="8" rx="2"/><rect x="13.5" y="3.5" width="7" height="5" rx="2"/><rect x="13.5" y="11.5" width="7" height="9" rx="2"/><rect x="3.5" y="14.5" width="7" height="6" rx="2"/></svg>',cards:'<svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M2.5 10h19M6.5 15h4"/></svg>',log:'<svg viewBox="0 0 24 24"><path d="M20 8a8 8 0 0 0-14.3-3M4 4v4h4"/><path d="M4 16a8 8 0 0 0 14.3 3M20 20v-4h-4"/></svg>',buf:'<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18M16 15h2"/></svg>',mon:'<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M7 14h3M7 17h3M14 14h3"/></svg>',rew:'<svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9L6.6 20l1-6.1L3.2 9.5l6.1-.9z"/></svg>',};
+const ICO={over:'<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="8" rx="2"/><rect x="13.5" y="3.5" width="7" height="5" rx="2"/><rect x="13.5" y="11.5" width="7" height="9" rx="2"/><rect x="3.5" y="14.5" width="7" height="6" rx="2"/></svg>',cards:'<svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M2.5 10h19M6.5 15h4"/></svg>',log:'<svg viewBox="0 0 24 24"><path d="M20 8a8 8 0 0 0-14.3-3M4 4v4h4"/><path d="M4 16a8 8 0 0 0 14.3 3M20 20v-4h-4"/></svg>',buf:'<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18M16 15h2"/></svg>',mon:'<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M7 14h3M7 17h3M14 14h3"/></svg>',chat:'<svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/></svg>',rew:'<svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9L6.6 20l1-6.1L3.2 9.5l6.1-.9z"/></svg>',};
 function render(){$('#nav').innerHTML=TABS.map(t=>'<button data-tab="'+t[0]+'" class="'+(T===t[0]?'on':'')+'">'+(ICO[t[0]]||'')+'<span>'+t[1]+'</span></button>').join('');
  $('#v').innerHTML=TABS.find(t=>t[0]===T)[2]();
  $('#v').className='tab-'+T;
- const a=$('#add');a.hidden=T==='over'||T==='buf';a.innerHTML=PLUS+'<span>Add '+(ADD[T]||'')+'</span>';a.dataset.add=T}
+ const a=$('#add');a.hidden=T==='over'||T==='buf'||T==='chat';a.innerHTML=PLUS+'<span>Add '+(ADD[T]||'')+'</span>';a.dataset.add=T}
 
 /* Forms: [key,label,type,hint/options,required] */
 const SC={
@@ -627,6 +735,15 @@ document.addEventListener('click',ev=>{const t=ev.target.closest('[data-e],[data
  else if(d.act&&d.act.slice(0,7)==='delrew:'){const id=d.act.slice(7);if(!S.rewards)return;if(!confirm('Delete this reward?'))return;S.rewards=S.rewards.filter(x=>x.id!==id);save()}
  else if(d.act==='addredeem'){const pts=+((($('#rd-pts')||{}).value)||0),cd=(($('#rd-card')||{}).value||'Other'),dt=(($('#rd-date')||{}).value||new Date().toISOString().slice(0,10)),n=(($('#rd-note')||{}).value||'');let a=+((($('#rd-amt')||{}).value)||0);if(!a&&pts){const r=rateForLabel(cd);if(r!=null)a=Math.round(pts*r*100)/100}if(!a||a<=0){alert('Type the points or the redeemed amount first.');return}if(!S.redeemed)S.redeemed=[];S.redeemed.push({id:uid(),date:dt,card:cd,amt:a,pts:pts||0,note:n});save()}
  else if(d.act&&d.act.slice(0,6)==='delrd:'){const id=d.act.slice(6);if(!S.redeemed)return;if(!confirm('Delete this redemption?'))return;S.redeemed=S.redeemed.filter(x=>x.id!==id);save()}
+ else if(d.act==='gkeysave'){const v=String((($('#g-key')||{}).value)||'').trim();if(!v){alert('Paste your Gemini key first.');return}try{localStorage.setItem(GK,v)}catch(e){}chatMsgs.push({who:'ai',text:'Key saved on this device only ✓ Now type an entry or ask a question.'});render()}
+ else if(d.act==='gkeydel'){try{localStorage.removeItem(GK)}catch(e){}render()}
+ else if(d.act==='gsend'){chatSend((($('#g-in')||{}).value)||'')}
+ else if(d.act&&d.act.slice(0,7)==='gquick:'){const q=d.act.slice(7);const prompts={daily:'Daily check: what needs attention today? Use the local flags.',week:'How much do I have to pay this week, card by card?',month:'Give my monthly summary: money in, money out, biggest items.',plan:'Rotation plan: I have my current bank buffer. Which cards should I pay first, how much each?',emi:'EMI or minimum: compare for my biggest remaining bill. State rate/tenure assumptions.'};if(q==='daily'&&!gkey()){const f=dailyFlags();chatMsgs.push({who:'ai',text:f.length?f.join('\n'):'Daily check: nothing urgent found ✓'});render()}else chatSend(prompts[q]||'')}
+ else if(d.act==='gattach'){const f=$('#g-file');if(f)f.click()}
+ else if(d.act==='gfiledel'){chatFile=null;render()}
+ else if(d.act==='gapply')chatApply();
+ else if(d.act==='gdiscard'){chatPend=null;render()}
+ else if(d.act==='gvoice'){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){alert('Voice typing is not supported in this browser. Use the keyboard mic instead.');return}const r=new SR();r.lang='en-IN';r.onresult=e=>{const t=e.results[0][0].transcript;const i=$('#g-in');if(i){i.value=(i.value?i.value+' ':'')+t;chatDraft=i.value}};r.onerror=()=>alert('Voice input failed. Try again or type.');r.start()}
  else if(d.act==='snap')snap();
  else if(d.act==='imp')$('#imp').click();
  else if(d.act&&d.act.slice(0,11)==='verrestore:')restoreVer(d.act.slice(11));
@@ -634,6 +751,8 @@ document.addEventListener('click',ev=>{const t=ev.target.closest('[data-e],[data
  else if(d.act==='exp'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));a.download='debt-tracker-'+new Date().toISOString().slice(0,10)+'.json';a.click()}});
 document.addEventListener('change',ev=>{const t=ev.target;if(t.dataset&&t.dataset.set){S.set[t.dataset.set]=+t.value||0;save()}if(t.dataset&&t.dataset.buf){if(!S.buf)S.buf={bank0:0,cash0:0,start:null,people:[]};const f=t.dataset.buf;if(f==='start'){S.buf.start=t.value||null}else{S.buf[f]=+t.value||0;if(!S.buf.start)S.buf.start=new Date().toISOString().slice(0,10)}save()}if(t.dataset&&t.dataset.mon){if(t.value)monYM=t.value;render()}if(t.dataset&&t.dataset.exf){exCat=t.value;render()}if(t.dataset&&t.dataset.exs){exSort=t.value;render()}if(t.id==='rw-card')convPts('rw');if(t.id==='rd-card')convPts('rd');});
 document.addEventListener('input',ev=>{const t=ev.target;if(!t||!t.id)return;if(t.id==='rw-pts'||t.id==='rw-card')convPts('rw');if(t.id==='rd-pts'||t.id==='rd-card')convPts('rd');});
+document.addEventListener('change',ev=>{if(ev.target&&ev.target.id==='g-file'){const f=ev.target.files[0];if(!f)return;if(f.size>15*1024*1024){alert('File is too large (max 15 MB).');return}const r=new FileReader();r.onload=()=>{chatFile={name:f.name,mime:f.type||'application/pdf',data:String(r.result).split(',')[1]||''};render()};r.readAsDataURL(f)}});
+document.addEventListener('input',ev=>{if(ev.target&&ev.target.id==='g-in')chatDraft=ev.target.value});
 $('#imp').onchange=ev=>{const f=ev.target.files[0];if(!f)return;const r=new FileReader();
  r.onload=()=>{try{const oldCards={};(S.cards||[]).forEach(c=>oldCards[c.id]=+c.stmt||0);S=Object.assign(D(),JSON.parse(r.result));stampBillMonths(oldCards);stampBills();stampDraws();save()}catch(e){alert('That file is not a valid backup.')}};r.readAsText(f)};
 
