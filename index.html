@@ -563,6 +563,7 @@ function chatSummary(){
  return {today:todayStr(),buffer:{bank:Math.round(b.bank),cash:Math.round(b.cash)},
   cards:S.cards.map(c=>({id:c.id,bank:c.bank,name:c.name,last4:c.last4,owner:c.owner||'Mine',out:+c.out||0,limit:+c.limit||0,stmt:+c.stmt||0,min:+c.min||0,dueDay:+c.due||0,paidTowardBill:Math.round(paidAmtM(c.id,ym)),remainingBill:remBill(c.id),drawnTowardBill:Math.round(sum(S.log.filter(x=>x.card===c.id&&x.kind==='APDCL draw'&&x.bill!=null&&Math.round(+x.bill||0)===billOf(c)).map(x=>+x.amt||0)))})),
   loans:S.loans.map(l=>({name:l.name,out:+l.out||0,emi:+l.emi||0,dueDay:+l.due||0})),
+  emis:S.emis.map(e=>({card:e.card,label:e.label||'',principal:+e.amt||0,inst:+e.inst||0,rate:+e.rate||0,tenureMonths:+e.ten||0,start:e.start||''})),
   recentLog:S.log.slice().sort((a,b2)=>(a.date||'')<(b2.date||'')?1:-1).slice(0,60).map(x=>({date:x.date,kind:x.kind,card:x.card||'',amt:+x.amt||0,pot:potOf(x),person:x.person||'',note:x.note||''})),
   month:bufMonth(ym)};
 }
@@ -589,6 +590,7 @@ function vChat(){
   h+='<div class="pn"><b>Check before saving</b>';
   (chatPend.entries||[]).forEach(e=>{h+='<div class="row"><span>'+esc(e.kind)+' · '+inr(e.amt)+(e.card&&card(e.card)?'<br><small>'+cname(card(e.card))+'</small>':'')+'<br><small>'+esc(e.date)+' · '+esc(e.pot)+(e.person?' · '+esc(e.person):'')+(e.note?' · '+esc(e.note):'')+'</small></span></div>'});
   if(chatPend.bill){const b=chatPend.bill,c=card(b.card);h+='<div class="row"><span>Update bill'+(c?'<br><small>'+cname(c)+'</small>':'')+'<br><small>Bill '+inr(b.stmt)+' · Minimum '+inr(b.min)+' · Due day '+esc(b.due||'—')+(b.stmtMo?' · Bill month '+esc(b.stmtMo):'')+'</small></span></div>'}
+  if(chatPend.emi){const e=chatPend.emi,c=card(e.card);h+='<div class="row"><span>Add EMI · '+esc(e.label||'EMI')+(c?'<br><small>'+cname(c)+'</small>':'')+'<br><small>Principal '+inr(e.amt)+' · Instalment '+inr(e.inst)+'/mo · '+esc(e.ten)+' months'+(e.rate?' · '+esc(e.rate)+'%':'')+(e.start?' · First instalment '+esc(e.start):'')+'</small></span></div>'}
   h+='<div class="act"><button data-act="gapply" class="pr">Save these</button><button data-act="gdiscard">Discard</button></div></div>';
  }
  h+='<div class="pn"><label>Message<textarea id="g-in" rows="3" placeholder="paid 7590 in Zakir elite and took 7590">'+esc(chatDraft)+'</textarea></label>';
@@ -598,9 +600,12 @@ function vChat(){
 }
 async function geminiCall(prompt,file){
  const key=gkey();if(!key)throw new Error('No Gemini key saved yet. Paste your key above first.');
- const parts=[{text:prompt}];
- if(file)parts.push({inline_data:{mime_type:file.mime,data:file.data}});
- const body={contents:[{parts}],generationConfig:{responseMimeType:'application/json',temperature:0.2}};
+ const contents=[];
+ chatMsgs.slice(-20).forEach(m=>{const role=m.who==='me'?'user':'model',last=contents[contents.length-1];
+  if(last&&last.role===role)last.parts[0].text+='\n'+m.text;else contents.push({role,parts:[{text:m.text}]})});
+ if(!contents.length||contents[contents.length-1].role!=='user')contents.push({role:'user',parts:[{text:'Continue.'}]});
+ if(file)contents[contents.length-1].parts.push({inline_data:{mime_type:file.mime,data:file.data}});
+ const body={systemInstruction:{parts:[{text:prompt}]},contents,generationConfig:{responseMimeType:'application/json',temperature:0.2}};
  const models=['gemini-3.5-flash-lite','gemini-flash-latest','gemini-2.5-flash'];
  let lastErr='';
  for(const m of models){
@@ -613,14 +618,17 @@ async function geminiCall(prompt,file){
 }
 function chatPrompt(userText){
  return 'You are the assistant inside Amit\'s personal Debt Tracker app (India, rupees). Today is '+todayStr()+'. '+
- 'Reply ONLY with JSON: {"reply":"short plain answer or confirmation question","entries":[{"kind":"one of '+GKINDS.join('|')+'","card":"card id from data or empty","amt":number,"date":"YYYY-MM-DD","pot":"Bank or Cash","person":"","note":""}],"bill":null or {"card":"card id","stmt":number,"min":number,"due":dayOfMonth,"stmtMo":"YYYY-M with 0-indexed month"}}. '+
+ 'The conversation history is provided with this request — ALWAYS use it. Details, amounts, cards and attachments the user already gave earlier in this chat are known: never ask again for a screenshot, statement or detail already given, and never say you have no context. An attachment mentioned in history was already read by you; use the figures from your earlier reply. '+
+ 'Reply ONLY with JSON: {"reply":"short plain answer or confirmation question","entries":[{"kind":"one of '+GKINDS.join('|')+'","card":"card id from data or empty","amt":number,"date":"YYYY-MM-DD","pot":"Bank or Cash","person":"","note":""}],"bill":null or {"card":"card id","stmt":number,"min":number,"due":dayOfMonth,"stmtMo":"YYYY-M with 0-indexed month"},"emi":null or {"card":"card id","label":"short label","amt":principalConverted,"inst":instalmentPerMonth,"rate":interestPercentPerYearOr0,"ten":tenureMonths,"start":"YYYY-MM-DD first instalment","fee":0}}. '+
+ 'CONFIRMATION RULE: if the user confirms (yes, ok, add, add this, permission granted, go ahead, save) something you proposed earlier in this chat, return that exact proposal again as structured entries/bill/emi so the app saves it — do NOT ask for the screenshot/details again and do NOT just say understood. Pending proposal waiting for confirmation: '+JSON.stringify(chatPend)+' (if not null and user confirms, return it unchanged). '+
+ 'EMI RULE: when user asks to add an EMI (from a schedule, screenshot or words), fill "emi" with card, principal amt, instalment inst, start date and tenure ten. If tenure is truly unknown from history/attachment, emi=null, entries=[], and ask ONLY "EMI tenure — how many months?" once; when user answers, combine it with the EMI details from history and return the full emi proposal. Never invent tenure or rate (rate 0 if unknown). Do not propose an EMI that already exists in data.emis with same card/principal/instalment/start. '+
  'Rules: If the user states money movements (paid, took/drew/collected back, spent, lent, salary, etc.), propose entries; "took/collected back" after paying a card = APDCL draw on same card. Default pot Bank, date today, unless stated. Match cards by bank/name/last4/owner (e.g. Zakir elite = owner Zakir, name Elite). If card or amount is unclear, entries=[] and ask in reply — never guess. '+
- 'If an image/PDF is attached: if it is a payment history screenshot, extract each payment, compare with recentLog, and propose ONLY missing entries (kind Bill paid unless clearly otherwise); say in reply what matched and what is missing. If it is a card bill/statement, fill "bill" with stmt/min/due/stmtMo and entries=[]. '+
- 'For questions (how much to pay, rotation plan with a given amount, monthly summary, EMI vs minimum, daily check, duplicates): entries=[], bill=null, answer in reply using ONLY the data below, with exact rupee figures, short lines. EMI vs minimum: compare total cost, state assumptions (rate/tenure) and ask if unknown. '+
- 'Data: '+JSON.stringify(chatSummary())+' Local daily-check flags: '+JSON.stringify(dailyFlags())+' User: '+userText;
+ 'If an image/PDF is attached to the latest message: if it is a payment history screenshot, extract each payment, compare with recentLog, and propose ONLY missing entries (kind Bill paid unless clearly otherwise); say in reply what matched and what is missing. If it is a card bill/statement, fill "bill". If it is an EMI/amortization schedule, fill "emi". '+
+ 'For questions (how much to pay, rotation plan with a given amount, monthly summary, EMI vs minimum, daily check, duplicates): entries=[], bill=null, emi=null, answer in reply using ONLY the data below, with exact rupee figures, short lines. EMI vs minimum: compare total cost, state assumptions (rate/tenure) and ask if unknown. '+
+ 'Data: '+JSON.stringify(chatSummary())+' Local daily-check flags: '+JSON.stringify(dailyFlags());
 }
 function validatePend(o){
- const out={entries:[],bill:null},notes=[];
+ const out={entries:[],bill:null,emi:null},notes=[];
  (o.entries||[]).forEach(e=>{
   if(!GKINDS.includes(e.kind)||!(+e.amt>0)){notes.push('Skipped an unclear entry — please retype it.');return}
   if(e.card&&!card(e.card)){notes.push('Skipped an entry for an unknown card — tell me which card.');return}
@@ -629,30 +637,62 @@ function validatePend(o){
  });
  if(o.bill&&card(o.bill.card)&&+o.bill.stmt>0)out.bill={card:o.bill.card,stmt:+o.bill.stmt,min:+o.bill.min||0,due:+o.bill.due||0,stmtMo:/^\d{4}-\d{1,2}$/.test(o.bill.stmtMo||'')?o.bill.stmtMo:''};
  else if(o.bill)notes.push('Bill card was unclear — tell me which card this bill is for.');
- if(!out.entries.length&&!out.bill)return{pend:null,notes};
+ if(o.emi){
+  const e=o.emi;
+  if(!card(e.card))notes.push('EMI card was unclear — which card is this EMI on?');
+  else if(!( +e.ten>0))notes.push('EMI tenure — how many months? Tell me and I will add it with the details already given.');
+  else if(!( +e.amt>0))notes.push('EMI principal amount? Tell me and I will add it with the details already given.');
+  else out.emi={card:e.card,label:String(e.label||'EMI').slice(0,80),amt:Math.round(+e.amt*100)/100,inst:Math.round((+e.inst||0)*100)/100,rate:+e.rate||0,ten:Math.round(+e.ten),start:/^\d{4}-\d{2}-\d{2}$/.test(e.start||'')?e.start:todayStr(),fee:+e.fee||0};
+ }
+ if(!out.entries.length&&!out.bill&&!out.emi)return{pend:null,notes};
  return{pend:out,notes};
+}
+const isConfirm=t=>/^(yes|yeah|yep|ok|okay|add|add this|add it|save|save it|go ahead|permission granted|add this emi permission granted|confirm|confirmed|done|haan|ha)[.! ]*$/i.test(String(t||'').trim())||/\b(permission granted|add this|go ahead)\b/i.test(String(t||'').trim());
+function pendSummary(p){
+ const L=[];
+ (p.entries||[]).forEach(e=>L.push(e.kind+' '+inr(e.amt)+(e.card&&card(e.card)?' · '+cname(card(e.card)).replace(/<[^>]*>/g,''):'')+' · '+e.date+' · '+e.pot));
+ if(p.bill)L.push('Update bill '+(card(p.bill.card)?cname(card(p.bill.card)).replace(/<[^>]*>/g,''):'')+' · Bill '+inr(p.bill.stmt)+' · Minimum '+inr(p.bill.min));
+ if(p.emi)L.push('Add EMI '+(card(p.emi.card)?cname(card(p.emi.card)).replace(/<[^>]*>/g,''):'')+' · Principal '+inr(p.emi.amt)+' · Instalment '+inr(p.emi.inst)+'/mo · '+p.emi.ten+' months · First instalment '+p.emi.start);
+ return L.join('\n');
 }
 async function chatSend(text){
  text=String(text||'').trim();if(!text&&!chatFile)return;
- chatMsgs.push({who:'me',text:text||('Attached '+(chatFile?chatFile.name:'file'))});chatDraft='';chatBusy=true;render();
+ const file=chatFile,confirm=isConfirm(text)&&!file;
+ const strongConfirm=/^(yes|yeah|yep|ok|okay|permission granted|go ahead|confirm|confirmed|haan|ha)[.! ]*$/i.test(text)||/permission granted/i.test(text);
+ const priorAi=[...chatMsgs].reverse().find(m=>m.who==='ai');
+ const confirmReturn=confirm&&(strongConfirm||!!priorAi);
+ chatMsgs.push({who:'me',text:(text||'Read the attached file.')+(file?'\n[Attached: '+file.name+']':'')});chatDraft='';chatFile=null;
+ if(confirm&&chatPend){chatApply();return}
+ if(confirm&&!chatPend){const lastAi=[...chatMsgs].reverse().find(m=>m.who==='ai');
+  if(lastAi&&/^Saved/.test(lastAi.text)){chatMsgs.push({who:'ai',text:'Already saved ✓ — nothing pending.'});render();return}}
+ chatBusy=true;render();
  try{
-  const raw=await geminiCall(chatPrompt(text||'Read the attached file.'),chatFile);
-  let o;try{o=JSON.parse(raw)}catch(e){o={reply:raw,entries:[],bill:null}}
-  const v=validatePend(o);chatPend=v.pend;
-  chatMsgs.push({who:'ai',text:String(o.reply||'Done.')+(v.notes.length?'\n'+v.notes.join('\n'):'')+(chatPend?'\nCheck below and tap Save these.':'')});
+  const raw=await geminiCall(chatPrompt(text),file);
+  let o;try{o=JSON.parse(raw)}catch(e){o={reply:raw,entries:[],bill:null,emi:null}}
+  const v=validatePend(o);
+  if(v.pend&&confirmReturn){chatPend=v.pend;chatBusy=false;chatApply();return}
+  chatPend=v.pend;
+  chatMsgs.push({who:'ai',text:String(o.reply||'Done.')+(v.notes.length?'\n'+v.notes.join('\n'):'')+(chatPend?'\n'+pendSummary(chatPend)+'\nReply yes or tap Save these.':'')});
  }catch(e){chatMsgs.push({who:'ai',text:String(e.message||e)})}
- chatFile=null;chatBusy=false;render();
+ chatBusy=false;render();
 }
 function chatApply(){
  if(!chatPend)return;
- (chatPend.entries||[]).forEach(e=>{
+ const pend=chatPend;chatPend=null;
+ const done=[];
+ (pend.entries||[]).forEach(e=>{
   const o={id:uid(),date:e.date,time:nowT(),card:e.card||'',kind:e.kind,amt:e.amt,fee:0,mode:'',pot:e.pot,person:e.person||'',note:e.note||''};
   if(o.kind==='Loan EMI')o.cat='Loan EMI';
   if((o.kind==='Bill paid'||o.kind==='APDCL draw')&&o.card){const c=card(o.card);if(c&&+c.stmt>0)o.bill=+c.stmt;else if(o.kind==='Bill paid')o.bill=+o.amt}
-  S.log.push(o);adjOut(o.card,outFx(o.kind,o.amt));
+  S.log.push(o);adjOut(o.card,outFx(o.kind,o.amt));done.push(e.kind+' '+inr(e.amt));
  });
- if(chatPend.bill){const c=card(chatPend.bill.card);if(c){c.stmt=chatPend.bill.stmt;c.min=chatPend.bill.min;if(chatPend.bill.due)c.due=chatPend.bill.due;c.stmtMo=chatPend.bill.stmtMo||(new Date().getFullYear()+'-'+new Date().getMonth())}}
- chatPend=null;chatMsgs.push({who:'ai',text:'Saved ✓'});save();
+ if(pend.bill){const c=card(pend.bill.card);if(c){c.stmt=pend.bill.stmt;c.min=pend.bill.min;if(pend.bill.due)c.due=pend.bill.due;c.stmtMo=pend.bill.stmtMo||(new Date().getFullYear()+'-'+new Date().getMonth());done.push('Bill updated '+inr(pend.bill.stmt))}}
+ if(pend.emi){const e=pend.emi;
+  const dup=S.emis.some(x=>x.card===e.card&&Math.round(+x.amt||0)===Math.round(e.amt)&&Math.round((+x.inst||0)*100)===Math.round(e.inst*100)&&(x.start||'')===e.start&&Math.round(+x.ten||0)===e.ten);
+  if(dup)done.push('EMI already exists — not added again');
+  else{S.emis.push({id:uid(),card:e.card,label:e.label,amt:e.amt,rate:e.rate,ten:e.ten,start:e.start,inst:e.inst,fee:e.fee||0});done.push('EMI added '+inr(e.inst)+'/mo × '+e.ten+' months')}
+ }
+ chatMsgs.push({who:'ai',text:'Saved ✓'+(done.length?' '+done.join(' · '):'')});save();
 }
 
 const TABS=[['over','Overview',vOver],['cards','Cards',vCards],['log','Rotation',vLog],['buf','Buffer',vBuf],['mon','Monthly',vMon],['rew','Rewards',vRew],['chat','Gemini',vChat]];
