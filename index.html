@@ -506,11 +506,11 @@ function expCat(x){return x.cat||(x.kind==='Loan EMI'?'Loan EMI':'Other')}
 function expRows(){const k=x=>(x.date||'')+' '+(x.time||'');const exs=S.log.filter(x=>(x.kind==='Expense'||x.kind==='Loan EMI')&&bufCounts(x)&&(x.date||'').startsWith(monYM));const f=exs.filter(x=>(exCat==='All'||expCat(x)===exCat)&&(!exFrom||(x.date||'')>=exFrom)&&(!exTo||(x.date||'')<=exTo));return f.slice().sort((a,b)=>exSort==='old'?(k(a)<k(b)?-1:1):exSort==='high'?((+b.amt||0)-(+a.amt||0)):exSort==='low'?((+a.amt||0)-(+b.amt||0)):(k(b)<k(a)?-1:1))}
 function vMon(){
  const ym=monYM, m=bufMonth(ym);
- const exs=S.log.filter(x=>(x.kind==='Expense'||x.kind==='Loan EMI')&&bufCounts(x)&&(x.date||'').startsWith(ym)).slice().sort((a,b)=>(b.date||'')<(a.date||'')?-1:1);
+ const exs=S.log.filter(x=>x.kind==='Expense'&&bufCounts(x)&&(x.date||'').startsWith(ym)).slice().sort((a,b)=>(b.date||'')<(a.date||'')?-1:1);
  const cats=allCats();
  const catT={}; cats.forEach(c=>catT[c]=0);
  exs.forEach(x=>{const c=expCat(x);catT[c]=(catT[c]||0)+(+x.amt||0)});
- const dispCats=cats.slice(); if(exs.some(x=>x.kind==='Loan EMI')&&!dispCats.includes('Loan EMI'))dispCats.push('Loan EMI');
+ const dispCats=cats.filter(c=>c!=='Loan EMI');
  const inRows=[['Salary',m.inn.Salary],['Cash in',m.inn['Cash in']],['CC extra (over rotation)',m.inn['CC extra']],['Loan taken',m.inn['Loan taken']],['Collected',m.inn.Collect],['Borrowed',m.inn.Borrow],['APDCL draws',m.inn['APDCL draw']]].filter(r=>r[1]>0);
  const outRows=[['Bill paid',m.outt['Bill paid']],['Expenses',m.outt.Expense],['Other spend',m.outt['Other spend']],['Lent',m.outt.Lend],['Repaid',m.outt.Repay],['Loan EMI',m.outt['Loan EMI']]].filter(r=>r[1]>0);
  let h='<div class="pn"><label>Month<input type="month" data-mon="ym" value="'+ym+'"></label></div>';
@@ -787,11 +787,11 @@ function fld(f,v){const k=f[0],l=f[1],t=f[2],h=f[3],r=f[4]?' required':'';let i;
 function edit(k,id,pre){if(k==='emis'&&!S.cards.length){alert('Add a card first, then add its EMIs.');return}
  const it=id?S[k].find(x=>x.id===id):Object.assign({date:todayLocal(),time:nowT()},pre||{});
  const dg=$('#dg');dg.dataset.k=k;dg.dataset.id=id||'';dg.dataset.loan=(pre&&pre.loan)||'';$('#dgt').textContent=(id?'Edit ':'Add ')+TT[k];
- $('#dgf').innerHTML=SC[k].map(f=>fld(f,it[f[0]]!=null?it[f[0]]:(f[0]==='owner'?'Mine':''))).join('');
+ $('#dgf').innerHTML=SC[k].map(f=>fld(f,it[f[0]]!=null?it[f[0]]:(f[0]==='owner'?'Mine':''))).join('');if(k==='log'&&!id){const zr=document.createElement('label');zr.id='lend-zakir-row';zr.innerHTML='<input type="checkbox" id="lend-zakir"> Lend this draw to Zakir';$('#dgf').appendChild(zr);const ke=$('#dgf [name="kind"]');const zt=()=>{zr.style.display=ke&&ke.value==='APDCL draw'?'':'none'};if(ke){ke.addEventListener('change',zt);zt()}}
  $('#del').hidden=!id;$('#more').hidden=!!id||k==='cards'||k==='loans';dg.showModal()}
 function commit(again){const dg=$('#dg'),k=dg.dataset.k,id=dg.dataset.id,fd=new FormData($('#fm')),o={};
  SC[k].forEach(f=>{let v=fd.get(f[0]);if(f[2]==='m'||f[2]==='d')v=v===''||v==null?'':+v;else if(f[2]==='mo')v=inputToMo(v);o[f[0]]=v}); if(k==='log'&&dg.dataset.loan)o.loan=dg.dataset.loan; if(k==='log'&&o.kind==='Loan EMI'&&!o.cat)o.cat='Loan EMI';
- if(id){const old=S[k].find(x=>x.id===id);const oldStmt=k==='cards'&&old?+old.stmt||0:0;const oldMo=k==='cards'&&old?old.stmtMo||'':'';if(k==='log'&&old)adjOut(old.card,-outFx(old.kind,old.amt));Object.assign(old,o);if(k==='cards'&&oldStmt>0&&+old.stmt!==oldStmt&&o.stmtMo&&o.stmtMo===oldMo)retagBill(id,oldStmt,+old.stmt);if(k==='cards'&&!o.stmtMo)old.stmtMo=(+old.stmt>0&&+old.stmt!==oldStmt)?new Date().getFullYear()+'-'+new Date().getMonth():oldMo;if(k==='log')adjOut(o.card,outFx(o.kind,o.amt))}else{o.id=uid();if(k==='cards'&&+o.stmt>0&&!o.stmtMo)o.stmtMo=new Date().getFullYear()+'-'+new Date().getMonth();if(k==='log'&&o.kind==='Bill paid'&&o.bill==null){const c=card(o.card);o.bill=c&&+c.stmt>0?+c.stmt:+o.amt||0}else if(k==='log'&&o.kind==='APDCL draw'&&o.bill==null){const c=card(o.card);if(c&&+c.stmt>0)o.bill=+c.stmt}S[k].push(o);if(k==='log')adjOut(o.card,outFx(o.kind,o.amt))}
+ if(id){const old=S[k].find(x=>x.id===id);const oldStmt=k==='cards'&&old?+old.stmt||0:0;const oldMo=k==='cards'&&old?old.stmtMo||'':'';if(k==='log'&&old)adjOut(old.card,-outFx(old.kind,old.amt));Object.assign(old,o);if(k==='cards'&&oldStmt>0&&+old.stmt!==oldStmt&&o.stmtMo&&o.stmtMo===oldMo)retagBill(id,oldStmt,+old.stmt);if(k==='cards'&&!o.stmtMo)old.stmtMo=(+old.stmt>0&&+old.stmt!==oldStmt)?new Date().getFullYear()+'-'+new Date().getMonth():oldMo;if(k==='log')adjOut(o.card,outFx(o.kind,o.amt))}else{o.id=uid();if(k==='cards'&&+o.stmt>0&&!o.stmtMo)o.stmtMo=new Date().getFullYear()+'-'+new Date().getMonth();if(k==='log'&&o.kind==='Bill paid'&&o.bill==null){const c=card(o.card);o.bill=c&&+c.stmt>0?+c.stmt:+o.amt||0}else if(k==='log'&&o.kind==='APDCL draw'&&o.bill==null){const c=card(o.card);if(c&&+c.stmt>0)o.bill=+c.stmt}S[k].push(o);if(k==='log'&&o.kind==='APDCL draw'){const zc=document.getElementById('lend-zakir');if(zc&&zc.checked)S.log.push({id:uid(),date:o.date,time:o.time||'',card:'',kind:'Lend',person:'Zakir',amt:+o.amt||0,pot:o.pot||'Bank',fee:0,mode:'',note:'APDCL draw'})}if(k==='log')adjOut(o.card,outFx(o.kind,o.amt))}
  dg.close();save();if(again)edit(k,'',{card:o.card})}
 $('#fm').onsubmit=e=>{e.preventDefault();commit(false)};
 $('#more').onclick=()=>{if($('#fm').reportValidity())commit(true)};
