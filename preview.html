@@ -163,10 +163,11 @@ h2{font-size:.98rem;font-weight:700;letter-spacing:-.01em;margin:26px 4px 10px}
 
 /* update table */
 .urow{display:grid;grid-template-columns:minmax(0,1.3fr) repeat(3,minmax(0,1fr));gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid var(--ln)}
-.urow6{grid-template-columns:minmax(0,1.4fr) repeat(5,minmax(0,1fr))}
+.urow5{grid-template-columns:minmax(0,1.4fr) repeat(4,minmax(0,1fr))}
 .growwrap{overflow-x:auto}
-.growwrap .urow6{min-width:560px}
-.growwrap .urow6 span{white-space:nowrap}
+.growwrap .urow5{min-width:520px}
+.growwrap .urow5 span{white-space:nowrap}
+.zday{padding:2px 0 8px;color:var(--mut);font-size:.82rem;line-height:1.6}
 .urow:last-child{border:0}
 .urow>span{text-align:right;font-size:.85rem}
 .urow small{display:block;color:var(--mut);font-size:.76rem}
@@ -557,7 +558,7 @@ function vLog(){const m=M(),ym=todayLocal().slice(0,7);
  '<div class="mt"><span>Still to draw <b>'+inr(dbStill)+'</b> across '+dbVis.length+' bill'+(dbVis.length===1?'':'s')+'</span><span>Drawn '+inr(dbDrawn)+' of '+inr(dbPaid)+' paid</span></div>'+
  (dbF.length?dbF.map(dbRow).join(''):'<small>No bills match this filter.</small>')+
  (hideFinished&&dbFin.length?'<div class="gh" data-act="tglfin" style="cursor:pointer"><b>Finished ('+dbFin.length+') '+(showFinished?'\u25BE':'\u25B8')+'</b><small>paid in full and fully drawn back</small></div>'+(showFinished?dbFin.map(dbRow).join(''):''):''):'<small>Mark a bill paid in full above, then log each APDCL draw here as you collect it from the consumer.</small>')+'</div>'+
- '<h2>Rotation growth — '+mons.map(moLab).join(' · ')+'</h2><div class="pn growwrap">'+(grows.length?'<div class="urow urow6 uhead"><div>Card</div>'+mons.map(mo=>'<span>'+moLab(mo)+'</span>').join('')+'<span>Change</span></div>'+grows.map(g=>'<div class="urow urow6"><div><b>'+cname(g.c)+'</b></div>'+g.v.map(v=>'<span>'+inr(v)+'</span>').join('')+'<span>'+pctS(g.v[0],g.v[1])+'</span></div>').join('')+'<div class="urow urow6"><div><b>All cards</b></div>'+gt.map(v=>'<span>'+inr(v)+'</span>').join('')+'<span>'+pctS(gt[0],gt[1])+'</span></div>':'<small>No APDCL draws logged in the last four months. Log draws with their real dates and the comparison builds itself — backdated October draws will show the growth straight away.</small>')+'</div>'+
+ '<h2>Rotation growth — '+mons.map(moLab).join(' · ')+'</h2><div class="pn growwrap">'+(grows.length?'<div class="urow urow5 uhead"><div>Card</div>'+mons.map(mo=>'<span>'+moLab(mo)+'</span>').join('')+'</div>'+grows.map(g=>'<div class="urow urow5"><div><b>'+cname(g.c)+'</b></div>'+g.v.map((v,i)=>'<span>'+inr(v)+(i<3?'<small>'+pctS(v,g.v[i+1])+'</small>':'')+'</span>').join('')+'</div>').join('')+'<div class="urow urow5"><div><b>All cards</b></div>'+gt.map((v,i)=>'<span>'+inr(v)+(i<3?'<small>'+pctS(v,gt[i+1])+'</small>':'')+'</span>').join('')+'</div>':'<small>No APDCL draws logged in the last four months. Log draws with their real dates and the comparison builds itself — backdated October draws will show the growth straight away.</small>')+'</div>'+
  ' <h2>Rotation log</h2><div class="pn"><label>Kind<select data-logkind="1">'+['All'].concat(KINDS).map(k=>'<option'+(k===logKind?' selected':'')+'>'+k+'</option>').join('')+'</select></label><label>Card<select data-logcard="1"><option value="">All cards</option>'+S.cards.map(c=>'<option value="'+c.id+'"'+(c.id===logCard?' selected':'')+'>'+cname(c)+'</option>').join('')+'</select></label><label>Sort<select data-logsort="1">'+[['new','Newest first'],['old','Oldest first'],['high','Amount: high to low'],['low','Amount: low to high']].map(o=>'<option value="'+o[0]+'"'+(o[0]===logSort?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></label><small>'+lf.length+' entries shown · Total '+inr(logTot)+'</small></div>'+
  (logMoKeys.length?logMoKeys.map(mo=>{const list=logGroups[mo];const inn=sum(list.filter(x=>MON_IN.includes(x.kind)).map(x=>+x.amt||0)),out=sum(list.filter(x=>MON_OUT.includes(x.kind)).map(x=>+x.amt||0));const open=openLogMonths.has(mo);const name=/^\d{4}-\d{2}$/.test(mo)?MNF[+mo.slice(5,7)-1]+' '+mo.slice(0,4):mo;
   return '<div class="pn"><div class="row" data-act="tgllogm:'+mo+'" style="cursor:pointer"><span><b>'+name+' '+(open?'\u25BE':'\u25B8')+'</b><br><small>'+list.length+' entries · '+inr(inn)+' in · '+inr(out)+' out</small></span></div>'+(open?list.map(logRow).join(''):'')+'</div>'}).join(''):empty('No rotation entries for these filters','Change the kind or card filter, or log an entry.'))}
@@ -678,6 +679,7 @@ function zakirBook(){
  const lent=sum(es.filter(x=>x.kind==='Lend').map(x=>+x.amt||0)),collected=sum(es.filter(x=>x.kind==='Collect').map(x=>+x.amt||0));
  return{start,es,lent,collected,owed:start+lent-collected,rows};
 }
+const zDet=d=>{const L=d.es.filter(x=>x.kind==='Lend'),C=d.es.filter(x=>x.kind==='Collect');return L.map(x=>'+'+inr(x.amt)+(x.note?' ('+esc(x.note)+')':'')).concat(C.map(x=>'−'+inr(x.amt)+(x.note?' ('+esc(x.note)+')':''))).join(' · ')};
 function vZakir(){
  const b=zakirBook();
  const zf=b.es.filter(x=>(zakirKind==='All'||x.kind===zakirKind)&&(zakirPot==='All'||potOf(x)===zakirPot)&&(!zakirMo||(x.date||'').startsWith(zakirMo)));
@@ -694,7 +696,7 @@ function vZakir(){
  h+='<h2>Closing balance by day</h2><div class="pn">'+(moKeys.length?moKeys.map(mo=>{const days=byMo[mo];const ml=sum(days.map(d=>d.lent)),mc=sum(days.map(d=>d.col)),mclose=days[days.length-1].close;
   return '<div class="gh"><b>'+moName(mo)+'</b><small>Lent '+inr(ml)+' · Collected '+inr(mc)+'</small></div>'+
   '<div class="urow uhead"><div>Day</div><span>Lent</span><span>Collected</span><span>Closing</span></div>'+
-  days.slice().sort((a,b)=>b.date<a.date?-1:1).map(d=>'<div class="urow"><div>'+d.date+'</div><span>'+(d.lent?inr(d.lent):'—')+'</span><span>'+(d.col?inr(d.col):'—')+'</span><span><b>'+inr(d.close)+'</b></span></div>').join('')+
+  days.slice().sort((a,b)=>b.date<a.date?-1:1).map(d=>'<div class="urow"><div>'+d.date+'</div><span>'+(d.lent?inr(d.lent):'—')+'</span><span>'+(d.col?inr(d.col):'—')+'</span><span><b>'+inr(d.close)+'</b></span></div>'+(d.es.length>1?'<div class="zday"><small>'+zDet(d)+'</small></div>':'')).join('')+
   '<div class="urow"><div><b>'+moName(mo)+' total</b></div><span><b>'+inr(ml)+'</b></span><span><b>'+inr(mc)+'</b></span><span><b>'+inr(mclose)+'</b></span></div>'}).join(''):'<small>No Lend or Collect entries for Zakir yet.</small>')+'</div>';
  h+='<h2>Entries</h2><div class="pn"><label>Kind<select data-zakirkind="1">'+['All','Lend','Collect'].map(k=>'<option'+(k===zakirKind?' selected':'')+'>'+k+'</option>').join('')+'</select></label><label>Mode<select data-zakirpot="1">'+['All','Cash','Bank'].map(k=>'<option'+(k===zakirPot?' selected':'')+'>'+k+'</option>').join('')+'</select></label><label>Month<select data-zakirmo="1"><option value="">All months</option>'+months.map(mo=>'<option value="'+mo+'"'+(mo===zakirMo?' selected':'')+'>'+moName(mo)+'</option>').join('')+'</select></label><label>Sort<select data-zakirsort="1">'+[['new','Newest first'],['old','Oldest first'],['high','Amount: high to low'],['low','Amount: low to high']].map(o=>'<option value="'+o[0]+'"'+(o[0]===zakirSort?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></label><small>'+zs.length+' entries shown · Total '+inr(zTot)+' · Lent '+inr(zLent)+' · Collected '+inr(zCol)+'</small></div>';
  h+=zs.length?zs.map(x=>{const isDraw=(x.note||'').toLowerCase().indexOf('apdcl draw')>=0;
